@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +44,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -53,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -68,7 +77,9 @@ import com.example.data.model.SavedCity
 import com.example.data.repository.MoonPhaseCalculator
 import com.example.ui.components.CapsuleTimelineBar
 import com.example.ui.components.CompactDailyStrip
+import com.example.ui.components.DioramaParticleSimulation
 import com.example.ui.components.FeelsLikeBreakdownCard
+import com.example.ui.components.GlassmorphicPanel
 import com.example.ui.components.HapticDetents
 import com.example.ui.components.HourlyScrubberCard
 import com.example.ui.components.MoonPhaseModalSheet
@@ -77,6 +88,8 @@ import com.example.ui.components.TactileCard
 import com.example.ui.components.TactilePillButton
 import com.example.ui.components.WeatherDioramaCanvas
 import com.example.ui.components.WeatherRadarFullScreenSheet
+import com.example.ui.components.captureGlassBackdrop
+import com.example.ui.components.rememberDynamicBackdropState
 import com.example.ui.theme.AtmosphereEngine
 import com.example.ui.theme.SkyPopTheme
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -141,6 +154,21 @@ fun WeatherHomeScreen(
   val activeRadarState = activeCity?.let { uiState.radarByCity[it.id] } ?: RadarLoadState.Loading
   val atmosphere = SkyPopTheme.atmosphere
 
+  val anySheetOpen =
+    showCitySheet ||
+      showStudioSheet ||
+      showHourlySheet ||
+      showRadarSheet ||
+      showFeelsLikeSheet ||
+      showMoonPhaseSheet
+
+  val modalBackdropBlur by
+    animateDpAsState(
+      targetValue = if (anySheetOpen) 16.dp else 0.dp,
+      animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+      label = "modal_stage_blur",
+    )
+
   Box(
     modifier =
       Modifier.fillMaxSize()
@@ -186,6 +214,13 @@ fun WeatherHomeScreen(
     Column(
       modifier =
         Modifier.fillMaxSize()
+          .then(
+            if (modalBackdropBlur > 0.5.dp) {
+              Modifier.blur(radius = modalBackdropBlur, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            } else {
+              Modifier
+            }
+          )
           .statusBarsPadding()
           .navigationBarsPadding(),
     ) {
@@ -200,6 +235,7 @@ fun WeatherHomeScreen(
         },
         onOpenCities = {
           viewModel.playPopSoundIfEnabled()
+          viewModel.ensureAllCitiesLoaded()
           showCitySheet = true
         },
         onOpenStudio = {
@@ -210,15 +246,23 @@ fun WeatherHomeScreen(
 
       HorizontalPager(
         state = pagerState,
+        beyondViewportPageCount = 0,
         modifier = Modifier.weight(1f).fillMaxWidth(),
       ) { page ->
         val city = cities[page]
+        val isActivePage = city.id == activeCity?.id
+        LaunchedEffect(isActivePage, city.id) {
+          if (isActivePage) {
+            viewModel.ensureCityLoaded(city)
+          }
+        }
         val loadState = uiState.weatherByCity[city.id] ?: CityLoadState.Loading
         val selectedHourIdx = uiState.selectedHourByCity[city.id] ?: 0
 
         FullScreenWeatherStage(
           city = city,
-          isActivePage = city.id == activeCity?.id,
+          isActivePage = isActivePage,
+          isOccludedByModal = anySheetOpen,
           loadState = loadState,
           selectedHourIndex = selectedHourIdx,
           cityCount = cities.size,
@@ -471,37 +515,35 @@ private fun MinimalFullScreenHeader(
       }
     }
 
-    // Top-right circular hexagon button matching reference screenshot
-    Box(
+    // Top-right frosted glass hexagon button matching tactile glassmorphism aesthetic
+    GlassmorphicPanel(
       modifier =
         Modifier.align(Alignment.CenterEnd)
           .minimumInteractiveComponentSize()
           .size(40.dp)
-          .clip(CircleShape)
-          .background(colors.surface)
-          .border(1.5.dp, colors.surfaceBorder, CircleShape)
-          .clickable {
-            if (hapticsEnabled) {
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
-            onOpenStudio()
-          }
           .testTag("open_studio_button"),
-      contentAlignment = Alignment.Center,
+      shape = CircleShape,
+      cornerRadius = 20.dp,
+      restingLipHeight = 2.dp,
+      tintAlpha = if (colors.isDark) 0.72f else 0.80f,
+      hapticsEnabled = hapticsEnabled,
+      onClick = onOpenStudio,
     ) {
-      Canvas(modifier = Modifier.size(16.dp)) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val r = size.minDimension * 0.44f
-        val path = Path()
-        for (i in 0 until 6) {
-          val angle = (i * 60.0 - 90.0) * PI / 180.0
-          val px = cx + (r * cos(angle)).toFloat()
-          val py = cy + (r * sin(angle)).toFloat()
-          if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(16.dp)) {
+          val cx = size.width / 2f
+          val cy = size.height / 2f
+          val r = size.minDimension * 0.44f
+          val path = Path()
+          for (i in 0 until 6) {
+            val angle = (i * 60.0 - 90.0) * PI / 180.0
+            val px = cx + (r * cos(angle)).toFloat()
+            val py = cy + (r * sin(angle)).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+          }
+          path.close()
+          drawPath(path = path, color = colors.textSecondary.copy(alpha = 0.85f))
         }
-        path.close()
-        drawPath(path = path, color = colors.textMuted.copy(alpha = 0.72f))
       }
     }
   }
@@ -511,6 +553,7 @@ private fun MinimalFullScreenHeader(
 private fun FullScreenWeatherStage(
   city: SavedCity,
   isActivePage: Boolean,
+  isOccludedByModal: Boolean,
   loadState: CityLoadState,
   selectedHourIndex: Int,
   cityCount: Int,
@@ -539,6 +582,7 @@ private fun FullScreenWeatherStage(
         FullScreenWeatherBody(
           weather = cached,
           isActivePage = isActivePage,
+          isOccludedByModal = isOccludedByModal,
           selectedHourIndex = selectedHourIndex,
           cityCount = cityCount,
           currentCityPage = currentCityPage,
@@ -604,6 +648,7 @@ private fun FullScreenWeatherStage(
       FullScreenWeatherBody(
         weather = loadState.data,
         isActivePage = isActivePage,
+        isOccludedByModal = isOccludedByModal,
         selectedHourIndex = selectedHourIndex,
         cityCount = cityCount,
         currentCityPage = currentCityPage,
@@ -623,6 +668,7 @@ private fun FullScreenWeatherStage(
 private fun FullScreenWeatherBody(
   weather: CityWeather,
   isActivePage: Boolean,
+  isOccludedByModal: Boolean,
   selectedHourIndex: Int,
   cityCount: Int,
   currentCityPage: Int,
@@ -675,7 +721,44 @@ private fun FullScreenWeatherBody(
       }
     }
 
+  // Allocate GPU GraphicsLayer backdrop only for the visible active page; skip recording when occluded by modals
+  val backdropState = if (isActivePage) rememberDynamicBackdropState() else null
+  val sharedParticleSystem = remember { DioramaParticleSimulation() }
+  val haptic = LocalHapticFeedback.current
+  var dragTilt by remember { mutableStateOf(Offset.Zero) }
+  var bounceTriggerCount by remember { mutableIntStateOf(0) }
+
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // Backdrop Capture Layer: full-stage 3D diorama, lower-horizon orbs & kinetic particles
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .captureGlassBackdrop(
+            state = backdropState,
+            enabled = isActivePage && !isOccludedByModal,
+          ),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      WeatherDioramaCanvas(
+        condition = displayCondition,
+        isDay = displayIsDay,
+        windSpeedKmh = displayWindKmh,
+        hapticsEnabled = hapticsEnabled,
+        onBounce = onBounce,
+        moonPhase = displayMoonPhase,
+        atmosphere = cityAtmosphere,
+        isStageActive = isActivePage,
+        isOccludedByModal = isOccludedByModal,
+        isFullStageBackdrop = true,
+        handlePointerGestures = false,
+        externalBounceTrigger = bounceTriggerCount,
+        externalDragTilt = dragTilt,
+        particleSystem = sharedParticleSystem,
+        modifier = Modifier.widthIn(max = 540.dp).fillMaxSize(),
+      )
+    }
+
+    // Sharp Foreground HUD Layer: top diorama gesture hitbox, chiseled temp numeral & glass dock
     Column(
       modifier =
         Modifier.widthIn(max = 540.dp)
@@ -685,16 +768,36 @@ private fun FullScreenWeatherBody(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
-      // Sculptural 3D Weather Diorama Stage
-      WeatherDioramaCanvas(
-        condition = displayCondition,
-        isDay = displayIsDay,
-        windSpeedKmh = displayWindKmh,
-        hapticsEnabled = hapticsEnabled,
-        onBounce = onBounce,
-        moonPhase = displayMoonPhase,
-        atmosphere = cityAtmosphere,
-        modifier = Modifier.fillMaxWidth().weight(0.76f),
+      // Dedicated top gesture region matching the upper 3D diorama cluster
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .weight(0.76f)
+            .testTag("weather_diorama_stage")
+            .pointerInput(hapticsEnabled) {
+              detectTapGestures(
+                onTap = {
+                  bounceTriggerCount++
+                  if (hapticsEnabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  }
+                  onBounce()
+                }
+              )
+            }
+            .pointerInput(Unit) {
+              detectDragGestures(
+                onDragEnd = { dragTilt = Offset.Zero },
+                onDragCancel = { dragTilt = Offset.Zero },
+                onDrag = { _, dragAmount ->
+                  dragTilt =
+                    Offset(
+                      x = (dragTilt.x + dragAmount.x * 0.45f).coerceIn(-48f, 48f),
+                      y = (dragTilt.y + dragAmount.y * 0.45f).coerceIn(-36f, 36f),
+                    )
+                },
+              )
+            }
       )
 
       // Towering 3D-beveled numeral + bold Title-Case condition label
@@ -713,7 +816,7 @@ private fun FullScreenWeatherBody(
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Compact 8-day strip + vertical dots at the bottom (tap to open hourly tactile scrubber)
+      // Glassmorphic 7-day outlook dock blurring live background diorama content beneath it
       CompactDailyStrip(
         daily = weather.daily,
         useFahrenheit = useFahrenheit,
@@ -722,6 +825,8 @@ private fun FullScreenWeatherBody(
         hapticsEnabled = hapticsEnabled,
         onSelectCityPage = onSelectCityPage,
         onOpenDetails = onOpenDetails,
+        backdropState = backdropState,
+        backdropTickProvider = { sharedParticleSystem.frameVersion },
       )
     }
   }
@@ -746,9 +851,9 @@ private fun HourlyScrubberModalSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = colors.background,
+    containerColor = colors.background.copy(alpha = if (colors.isDark) 0.78f else 0.85f),
     contentColor = colors.textPrimary,
-    scrimColor = Color.Black.copy(alpha = 0.16f),
+    scrimColor = Color.Black.copy(alpha = 0.14f),
   ) {
     Column(
       modifier =
@@ -832,8 +937,9 @@ private fun FeelsLikeDetailsModal(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = colors.background,
+    containerColor = colors.background.copy(alpha = if (colors.isDark) 0.78f else 0.85f),
     contentColor = colors.textPrimary,
+    scrimColor = Color.Black.copy(alpha = 0.14f),
   ) {
     Column(
       modifier =
@@ -899,8 +1005,9 @@ private fun RadarStatusModalSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = colors.background,
+    containerColor = colors.background.copy(alpha = if (colors.isDark) 0.78f else 0.85f),
     contentColor = colors.textPrimary,
+    scrimColor = Color.Black.copy(alpha = 0.14f),
   ) {
     Column(
       modifier =

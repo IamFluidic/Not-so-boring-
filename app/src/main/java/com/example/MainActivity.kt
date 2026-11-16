@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import com.example.data.model.CityLoadState
 import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.WeatherCondition
 import com.example.data.repository.MoonPhaseCalculator
+import com.example.ui.components.BeveledNumeralRenderer
 import com.example.ui.screens.WeatherHomeScreen
 import com.example.ui.theme.SkyPopTheme
 import com.example.viewmodel.WeatherViewModel
@@ -54,6 +56,13 @@ class MainActivity : ComponentActivity() {
       ) {
         WeatherHomeScreen(uiState = uiState, viewModel = viewModel)
       }
+    }
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+      BeveledNumeralRenderer.clearCache()
     }
   }
 }

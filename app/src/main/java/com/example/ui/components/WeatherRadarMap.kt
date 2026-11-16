@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,6 +56,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -431,8 +435,26 @@ private fun InteractiveRadarViewport(
 
   val maxFrames = grid.timeLabels.size.coerceAtLeast(1)
 
-  LaunchedEffect(isPlaying, maxFrames) {
-    if (isPlaying && maxFrames > 1) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var isLifecycleStarted by remember(lifecycleOwner) {
+    mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+  }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> isLifecycleStarted = true
+        Lifecycle.Event.ON_STOP -> isLifecycleStarted = false
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val isAnimating = isPlaying && isLifecycleStarted
+
+  LaunchedEffect(isAnimating, maxFrames) {
+    if (isAnimating && maxFrames > 1) {
       while (true) {
         delay(1050L)
         frameIndex = (frameIndex + 1) % maxFrames
@@ -440,30 +462,39 @@ private fun InteractiveRadarViewport(
     }
   }
 
-  val infinite = rememberInfiniteTransition(label = "radar_anim")
-  val sweepPhase by
-    infinite.animateFloat(
-      initialValue = 0f,
-      targetValue = 1f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 3600, easing = LinearEasing),
-          repeatMode = RepeatMode.Restart,
-        ),
-      label = "radar_sweep",
-    )
+  val sweepPhase: Float
+  val windPhase: Float
+  if (isAnimating) {
+    val infinite = rememberInfiniteTransition(label = "radar_anim")
+    val animSweep by
+      infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+          ),
+        label = "radar_sweep",
+      )
 
-  val windPhase by
-    infinite.animateFloat(
-      initialValue = 0f,
-      targetValue = 1f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 2200, easing = LinearEasing),
-          repeatMode = RepeatMode.Restart,
-        ),
-      label = "wind_flow",
-    )
+    val animWind by
+      infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+          ),
+        label = "wind_flow",
+      )
+    sweepPhase = animSweep
+    windPhase = animWind
+  } else {
+    sweepPhase = 0f
+    windPhase = 0f
+  }
 
   val safeFrame = frameIndex.coerceIn(0, maxFrames - 1)
   val sampled = remember(grid, safeFrame, inspectedNorm) {

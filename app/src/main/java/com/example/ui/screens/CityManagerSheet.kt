@@ -91,8 +91,9 @@ fun CityManagerSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = colors.background,
+    containerColor = colors.background.copy(alpha = if (colors.isDark) 0.78f else 0.85f),
     contentColor = colors.textPrimary,
+    scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.14f),
   ) {
     Column(
       modifier =

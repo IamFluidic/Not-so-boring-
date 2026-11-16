@@ -6,8 +6,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -126,30 +126,27 @@ fun CapsuleTimelineBar(
           .testTag("capsule_timeline_bar")
           .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
           .pointerInput(hourly.size) {
-            detectTapGestures { offset ->
+            awaitEachGesture {
+              val down = awaitFirstDown(requireUnconsumed = false)
+              isDragging = true
               HapticDetents.engageScrubber(view, haptic, currentHapticsEnabled)
-              scrubFromX(offset.x)
+              scrubFromX(down.position.x)
+              down.consume()
+
+              while (true) {
+                val event = awaitPointerEvent()
+                val active = event.changes.firstOrNull { it.id == down.id }
+                if (active == null || !active.pressed) {
+                  isDragging = false
+                  HapticDetents.releaseScrubber(view, haptic, currentHapticsEnabled)
+                  break
+                }
+                if (active.position != active.previousPosition) {
+                  active.consume()
+                  scrubFromX(active.position.x)
+                }
+              }
             }
-          }
-          .pointerInput(hourly.size) {
-            detectHorizontalDragGestures(
-              onDragStart = { startOffset ->
-                isDragging = true
-                HapticDetents.engageScrubber(view, haptic, currentHapticsEnabled)
-                scrubFromX(startOffset.x)
-              },
-              onDragEnd = {
-                isDragging = false
-                HapticDetents.releaseScrubber(view, haptic, currentHapticsEnabled)
-              },
-              onDragCancel = {
-                isDragging = false
-              },
-              onHorizontalDrag = { change, _ ->
-                change.consume()
-                scrubFromX(change.position.x)
-              },
-            )
           }
     ) {
       Canvas(modifier = Modifier.fillMaxSize()) {

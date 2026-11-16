@@ -5,13 +5,15 @@ import com.example.data.model.GeocodingResponse
 import com.example.data.model.OpenMeteoForecastResponse
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 interface OpenMeteoForecastService {
@@ -63,18 +65,28 @@ interface OpenMeteoGeocodingService {
 }
 
 object OpenMeteoNetwork {
+  @Volatile private var httpCacheDir: File? = null
+
+  fun init(cacheRootDir: File) {
+    if (httpCacheDir == null) {
+      httpCacheDir = File(cacheRootDir, "open_meteo_http_cache")
+    }
+  }
+
   val moshi: Moshi by lazy {
     Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
   }
 
   private val okHttpClient: OkHttpClient by lazy {
-    val logger =
-      HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
-    OkHttpClient.Builder()
-      .connectTimeout(12, TimeUnit.SECONDS)
-      .readTimeout(15, TimeUnit.SECONDS)
-      .addInterceptor(logger)
-      .build()
+    val builder =
+      OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
+    httpCacheDir?.let { dir ->
+      builder.cache(Cache(dir, 8L * 1024L * 1024L))
+    }
+    builder.build()
   }
 
   val forecastService: OpenMeteoForecastService by lazy {

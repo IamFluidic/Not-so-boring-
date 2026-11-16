@@ -11,6 +11,7 @@ import com.example.data.model.RadarLayer
 import com.example.data.model.RadarLoadState
 import com.example.data.model.SavedCity
 import com.example.data.model.WeatherPreferences
+import com.example.data.network.OpenMeteoNetwork
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.WeatherRepository
 import com.example.ui.theme.WeatherSkin
@@ -64,6 +65,13 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
   private val locationBannerFlow = MutableStateFlow<String?>(null)
 
   private var searchJob: Job? = null
+  private val activeCityJobs = mutableMapOf<String, Job>()
+  private val radarJobByCity = mutableMapOf<String, Job>()
+
+  companion object {
+    private const val CITY_CACHE_TTL_MS = 5 * 60 * 1000L
+    private const val MAX_CACHED_RADAR_CITIES = 2
+  }
 
   private data class AuxiliaryState(
     val isRefreshing: Boolean,
@@ -154,15 +162,46 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     )
 
   init {
+    OpenMeteoNetwork.init(application.cacheDir)
     viewModelScope.launch {
-      prefsRepo.savedCitiesFlow.collect { cities ->
-        cities.forEach { city ->
-          val existing = weatherByCityFlow.value[city.id]
+      combine(prefsRepo.savedCitiesFlow, prefsRepo.activeCityIdFlow) { cities, activeId ->
+        cities to activeId
+      }.collect { (cities, activeId) ->
+        val validIds = cities.mapTo(HashSet(cities.size)) { it.id }
+        weatherByCityFlow.update { map -> map.filterKeys { it in validIds } }
+        radarByCityFlow.update { map -> map.filterKeys { it in validIds } }
+        selectedHourByCityFlow.update { map -> map.filterKeys { it in validIds } }
+
+        val targetCity = cities.firstOrNull { it.id == activeId } ?: cities.firstOrNull()
+        if (targetCity != null) {
+          val existing = weatherByCityFlow.value[targetCity.id]
           if (existing == null || existing is CityLoadState.Error) {
-            loadCity(city)
+            loadCity(targetCity)
           }
         }
       }
+    }
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    soundPlayer.release()
+    activeCityJobs.values.forEach { it.cancel() }
+    activeCityJobs.clear()
+    radarJobByCity.values.forEach { it.cancel() }
+    radarJobByCity.clear()
+  }
+
+  fun ensureCityLoaded(city: SavedCity) {
+    val existing = weatherByCityFlow.value[city.id]
+    if (existing == null || existing is CityLoadState.Error) {
+      loadCity(city)
+    }
+  }
+
+  fun ensureAllCitiesLoaded() {
+    uiState.value.cities.forEach { city ->
+      ensureCityLoaded(city)
     }
   }
 
@@ -170,12 +209,13 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     val current = weatherByCityFlow.value[city.id]
     if (!force && current is CityLoadState.Success) {
       val ageMs = System.currentTimeMillis() - current.data.fetchedAtMillis
-      if (ageMs < 5 * 60 * 1000L) {
-        if (radarByCityFlow.value[city.id] == null) {
-          loadRadarForCity(city, current.data.hourly.firstOrNull()?.isoTime?.take(13))
-        }
+      if (ageMs < CITY_CACHE_TTL_MS) {
         return
       }
+    }
+
+    if (!force && activeCityJobs[city.id]?.isActive == true) {
+      return
     }
 
     val cached = (current as? CityLoadState.Success)?.data
@@ -185,23 +225,24 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
       weatherByCityFlow.update { it + (city.id to CityLoadState.Loading) }
     }
 
-    viewModelScope.launch {
-      runCatching { weatherRepo.fetchCityWeather(city) }
-        .onSuccess { weather ->
-          weatherByCityFlow.update { it + (city.id to CityLoadState.Success(weather)) }
-          loadRadarForCity(city, weather.hourly.firstOrNull()?.isoTime?.take(13), force = force)
-        }
-        .onFailure { err ->
-          weatherByCityFlow.update {
-            it +
-              (city.id to
-                CityLoadState.Error(
-                  message = err.localizedMessage ?: "Unable to reach weather satellites.",
-                  cached = cached,
-                ))
+    activeCityJobs[city.id]?.cancel()
+    activeCityJobs[city.id] =
+      viewModelScope.launch {
+        runCatching { weatherRepo.fetchCityWeather(city) }
+          .onSuccess { weather ->
+            weatherByCityFlow.update { it + (city.id to CityLoadState.Success(weather)) }
           }
-        }
-    }
+          .onFailure { err ->
+            weatherByCityFlow.update {
+              it +
+                (city.id to
+                  CityLoadState.Error(
+                    message = err.localizedMessage ?: "Unable to reach weather satellites.",
+                    cached = cached,
+                  ))
+            }
+          }
+      }
   }
 
   fun loadRadarForCity(
@@ -211,18 +252,31 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
   ) {
     val existing = radarByCityFlow.value[city.id]
     if (!force && existing is RadarLoadState.Ready) return
+    if (!force && radarJobByCity[city.id]?.isActive == true) return
+
     radarByCityFlow.update { it + (city.id to RadarLoadState.Loading) }
-    viewModelScope.launch {
-      runCatching { weatherRepo.fetchRadarGrid(city, currentHourPrefix) }
-        .onSuccess { grid ->
-          radarByCityFlow.update { it + (city.id to RadarLoadState.Ready(grid)) }
-        }
-        .onFailure { err ->
-          radarByCityFlow.update {
-            it + (city.id to RadarLoadState.Error(err.localizedMessage ?: "Radar grid unavailable"))
+    radarJobByCity[city.id]?.cancel()
+    radarJobByCity[city.id] =
+      viewModelScope.launch {
+        runCatching { weatherRepo.fetchRadarGrid(city, currentHourPrefix) }
+          .onSuccess { grid ->
+            radarByCityFlow.update { currentMap ->
+              val next = currentMap.toMutableMap()
+              next[city.id] = RadarLoadState.Ready(grid)
+              // Bound cached 4x4 radar grids in memory to avoid retaining large multi-city matrices
+              while (next.size > MAX_CACHED_RADAR_CITIES) {
+                val evictKey = next.keys.firstOrNull { it != city.id } ?: break
+                next.remove(evictKey)
+              }
+              next
+            }
           }
-        }
-    }
+          .onFailure { err ->
+            radarByCityFlow.update {
+              it + (city.id to RadarLoadState.Error(err.localizedMessage ?: "Radar grid unavailable"))
+            }
+          }
+      }
   }
 
   fun selectRadarLayer(layer: RadarLayer) {

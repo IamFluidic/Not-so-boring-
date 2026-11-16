@@ -4,9 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
+import android.view.Surface
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.WeatherCondition
+import com.example.ui.components.AccelerometerTiltMath
+import com.example.ui.components.BevelProfile
 import com.example.ui.components.BeveledNumeralRenderer
+import com.example.ui.components.DioramaParticleSimulation
+import com.example.ui.components.GlassmorphicSpec
+import com.example.ui.theme.WeatherSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -61,5 +69,158 @@ class ExampleRobolectricTest {
     val opaqueCount = pixels.count { AndroidColor.alpha(it) == 255 }
     assertTrue("Expected opaque shaded bevel pixels, got $opaqueCount", opaqueCount > 500)
     assertEquals(0, AndroidColor.alpha(pixels[0]))
+  }
+
+  @Test
+  fun `every skin shades unique numeral geometry without empty output`() {
+    val cases =
+      listOf(
+        WeatherSkin.SUNLIT_CLAY to BevelProfile.CHISELED_PRISM,
+        WeatherSkin.MIDNIGHT_ARCADE to BevelProfile.STEPPED_NEON,
+        WeatherSkin.MATCHA_MIST to BevelProfile.SOFT_CERAMIC_DOME,
+        WeatherSkin.COBALT_STUDIO to BevelProfile.CHISELED_PRISM,
+      )
+
+    for ((skin, profile) in cases) {
+      val geo =
+        BeveledNumeralRenderer.buildGeometry(
+          text = "72",
+          typeface = Typeface.DEFAULT_BOLD,
+          maxBoxWidthPx = 380f,
+          maxBoxHeightPx = 320f,
+          profile = profile,
+        )
+      assertNotNull("Expected geometry for $skin", geo)
+      val nonNullGeo = geo!!
+      val bmp = Bitmap.createBitmap(nonNullGeo.fieldWidth, nonNullGeo.fieldHeight, Bitmap.Config.ARGB_8888)
+      val pixels = IntArray(nonNullGeo.fieldWidth * nonNullGeo.fieldHeight)
+      BeveledNumeralRenderer.shadeIntoBitmap(
+        geometry = nonNullGeo,
+        bitmap = bmp,
+        pixelBuffer = pixels,
+        skin = skin,
+        topColor = Color(0xFF454240),
+        midColor = Color(0xFF393634),
+        bottomColor = Color(0xFF2D2B29),
+        rimHighlight = Color(0xFF635E5B),
+        deepShadow = Color(0xFF131212),
+        accentColor = Color(0xFF38BDF8),
+        secondaryAccent = Color(0xFF818CF8),
+        keyLightX = -0.3f,
+        keyLightY = -0.7f,
+      )
+      val opaqueCount = pixels.count { AndroidColor.alpha(it) == 255 }
+      assertTrue("Expected opaque pixels for $skin, got $opaqueCount", opaqueCount > 500)
+    }
+  }
+
+  @Test
+  fun `accelerometer tilt math maps device roll and orientation accurately`() {
+    // Tilting device right produces negative sensor X; lateral screen pull should be positive
+    val tiltedRight = AccelerometerTiltMath.mapSample(rawX = -5.5f, rawY = 7.8f, rawZ = 2.0f, displayRotation = Surface.ROTATION_0)
+    assertTrue("Expected positive tiltX when tilted right, got ${tiltedRight.tiltX}", tiltedRight.tiltX > 0.45f)
+
+    // Lying flat face-up reduces vertical downward gravity factor compared to upright portrait
+    val lyingFlat = AccelerometerTiltMath.mapSample(rawX = 0f, rawY = 0f, rawZ = 9.81f, displayRotation = Surface.ROTATION_0)
+    assertTrue("Expected gentler fall factor when flat, got ${lyingFlat.gravityDownFactor}", lyingFlat.gravityDownFactor < 0.35f)
+
+    // Landscape ROTATION_90 remaps sensor Y into screen X
+    val landscapeTilt = AccelerometerTiltMath.mapSample(rawX = 7.0f, rawY = 5.0f, rawZ = 4.8f, displayRotation = Surface.ROTATION_90)
+    assertTrue("Expected positive tiltX for landscape tilt, got ${landscapeTilt.tiltX}", landscapeTilt.tiltX > 0.4f)
+  }
+
+  @Test
+  fun `diorama particles steer and change velocity with accelerometer tilt`() {
+    val simRight = DioramaParticleSimulation()
+    val simLeft = DioramaParticleSimulation()
+
+    repeat(15) {
+      simRight.step(
+        dtSeconds = 0.016f,
+        condition = WeatherCondition.RAIN,
+        windSpeedKmh = 10.0,
+        tiltX = 0.75f,
+        tiltY = 0f,
+        gravityDownFactor = 1f,
+      )
+      simLeft.step(
+        dtSeconds = 0.016f,
+        condition = WeatherCondition.RAIN,
+        windSpeedKmh = 10.0,
+        tiltX = -0.75f,
+        tiltY = 0f,
+        gravityDownFactor = 1f,
+      )
+    }
+
+    val rainCount = simRight.activeCountFor(WeatherCondition.RAIN)
+    val avgVxRight = simRight.particles.take(rainCount).map { it.vx }.average()
+    val avgVxLeft = simLeft.particles.take(rainCount).map { it.vx }.average()
+
+    assertTrue("Expected rightward rain velocity on right tilt, got $avgVxRight", avgVxRight > 0.20)
+    assertTrue("Expected leftward rain velocity on left tilt, got $avgVxLeft", avgVxLeft < -0.20)
+    assertTrue(simRight.frameVersion == 15L)
+
+    // Blowing snow falls slower vertically when holding phone nearly flat
+    val snowUpright = DioramaParticleSimulation()
+    val snowFlat = DioramaParticleSimulation()
+    repeat(12) {
+      snowUpright.step(0.016f, WeatherCondition.SNOW, 6.0, 0f, 0f, gravityDownFactor = 1.0f)
+      snowFlat.step(0.016f, WeatherCondition.SNOW, 6.0, 0f, 0f, gravityDownFactor = 0.25f)
+    }
+    val snowCount = snowUpright.activeCountFor(WeatherCondition.SNOW)
+    assertTrue(
+      "Expected upright snow to fall faster than flat snow",
+      snowUpright.particles.take(snowCount).map { it.vy }.average() >
+        snowFlat.particles.take(snowCount).map { it.vy }.average(),
+    )
+  }
+
+  @Test
+  fun `glassmorphic spec calibrates readable scrim alpha and aligns backdrop crop`() {
+    val lightBlurAlpha = GlassmorphicSpec.resolveTintAlpha(isDark = false, hasLiveBackdropBlur = true)
+    val darkBlurAlpha = GlassmorphicSpec.resolveTintAlpha(isDark = true, hasLiveBackdropBlur = true)
+    val lightFallbackAlpha = GlassmorphicSpec.resolveTintAlpha(isDark = false, hasLiveBackdropBlur = false)
+
+    // Blurred panels let background diorama glow show while retaining solid readable scrim >= 0.55
+    assertTrue("Expected dark blurred alpha >= 0.55f, got $darkBlurAlpha", darkBlurAlpha >= 0.55f)
+    assertTrue("Expected light blurred alpha > dark blurred alpha for sun contrast", lightBlurAlpha > darkBlurAlpha)
+    assertTrue("Expected fallback scrim to be more opaque than live GPU blur", lightFallbackAlpha > lightBlurAlpha)
+
+    val shift = GlassmorphicSpec.backdropTranslation(
+      panelRootOrigin = Offset(24f, 610f),
+      hostRootOrigin = Offset(0f, 110f),
+    )
+    assertEquals(-24f, shift.x, 0.001f)
+    assertEquals(-500f, shift.y, 0.001f)
+  }
+
+  @Test
+  fun `beveled numeral geometry uses bounded field size and lru cache`() {
+    BeveledNumeralRenderer.clearCache()
+    val first =
+      BeveledNumeralRenderer.buildGeometry(
+        text = "68",
+        typeface = Typeface.DEFAULT_BOLD,
+        maxBoxWidthPx = 420f,
+        maxBoxHeightPx = 360f,
+      )
+    val second =
+      BeveledNumeralRenderer.buildGeometry(
+        text = "68",
+        typeface = Typeface.DEFAULT_BOLD,
+        maxBoxWidthPx = 420f,
+        maxBoxHeightPx = 360f,
+      )
+    assertNotNull(first)
+    assertTrue("Expected cache hit returning identical instance", first === second)
+    assertTrue(
+      "Expected memory-bounded distance field height <= 156px, got ${first!!.fieldHeight}",
+      first.fieldHeight <= 156,
+    )
+
+    // Deadband filters stationary accelerometer micro-jitter while preserving deliberate motion
+    assertTrue(!AccelerometerTiltMath.exceedsThreshold(0.250f, 0.251f))
+    assertTrue(AccelerometerTiltMath.exceedsThreshold(0.250f, 0.265f))
   }
 }

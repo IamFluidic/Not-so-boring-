@@ -8,8 +8,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -107,10 +108,13 @@ fun HourlyScrubberCard(
     label = "scrubber_thumb_scale",
   )
 
+  val padHPx = with(LocalDensity.current) { 14.dp.toPx() }
+
   fun updateFromX(xPx: Float) {
     val list = currentHourly
     if (list.isEmpty()) return
-    val frac = (xPx / chartWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val usable = (chartWidthPx - padHPx * 2f).coerceAtLeast(1f)
+    val frac = ((xPx - padHPx) / usable).coerceIn(0f, 1f)
     val idx = (frac * list.lastIndex).roundToInt().coerceIn(0, list.lastIndex)
     if (idx != lastTrackedIndex) {
       val prevIdx = lastTrackedIndex.coerceIn(0, list.lastIndex)
@@ -230,30 +234,27 @@ fun HourlyScrubberCard(
             .testTag("hourly_scrubber_track")
             .onSizeChanged { chartWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(hourly.size) {
-              detectTapGestures { offset ->
+              awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                isDragging = true
                 HapticDetents.engageScrubber(view, haptic, currentHapticsEnabled)
-                updateFromX(offset.x)
+                updateFromX(down.position.x)
+                down.consume()
+
+                while (true) {
+                  val event = awaitPointerEvent()
+                  val active = event.changes.firstOrNull { it.id == down.id }
+                  if (active == null || !active.pressed) {
+                    isDragging = false
+                    HapticDetents.releaseScrubber(view, haptic, currentHapticsEnabled)
+                    break
+                  }
+                  if (active.position != active.previousPosition) {
+                    active.consume()
+                    updateFromX(active.position.x)
+                  }
+                }
               }
-            }
-            .pointerInput(hourly.size) {
-              detectHorizontalDragGestures(
-                onDragStart = { startOffset ->
-                  isDragging = true
-                  HapticDetents.engageScrubber(view, haptic, currentHapticsEnabled)
-                  updateFromX(startOffset.x)
-                },
-                onDragEnd = {
-                  isDragging = false
-                  HapticDetents.releaseScrubber(view, haptic, currentHapticsEnabled)
-                },
-                onDragCancel = {
-                  isDragging = false
-                },
-                onHorizontalDrag = { change, _ ->
-                  change.consume()
-                  updateFromX(change.position.x)
-                },
-              )
             }
       ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
