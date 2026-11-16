@@ -73,6 +73,33 @@ internal class DioramaDrawScratch {
   val sunOrbitDashEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 }
 
+internal object DioramaStageGeometry {
+  data class StageMetrics(
+    val cx: Float,
+    val cy: Float,
+    val baseRadius: Float,
+  )
+
+  const val CLEAR_SUN_SCALE = 0.90f
+  const val CLEAR_MOON_SCALE = 0.88f
+  const val PARTLY_CLOUDY_SUN_SCALE = 0.88f
+  const val PARTLY_CLOUDY_MOON_SCALE = 0.88f
+
+  fun computeMetrics(
+    width: Float,
+    height: Float,
+    isFullStageBackdrop: Boolean,
+    bounceScale: Float = 1f,
+  ): StageMetrics {
+    val cx = width * 0.5f
+    val cy = if (isFullStageBackdrop) height * 0.16f else height * 0.50f
+    val effectiveStageH = if (isFullStageBackdrop) height * 0.36f else height
+    val scaleFactor = if (isFullStageBackdrop) 0.255f else 0.30f
+    val baseRadius = minOf(width, effectiveStageH) * scaleFactor * bounceScale
+    return StageMetrics(cx = cx, cy = cy, baseRadius = baseRadius)
+  }
+}
+
 /**
  * Interactive 3D-sculpted weather diorama featuring:
  * - Daytime crimson sun disc + matte charcoal clouds + floating orbs
@@ -277,10 +304,16 @@ fun WeatherDioramaCanvas(
   Box(modifier = modifier.then(gestureModifier)) {
     // Persistent ambient horizon wash so background light never flickers during scene cross-fades
     Canvas(modifier = Modifier.fillMaxSize()) {
-      val cx = size.width * 0.5f
-      val cy = if (isFullStageBackdrop) size.height * 0.21f else size.height * 0.50f
-      val effectiveStageH = if (isFullStageBackdrop) size.height * 0.44f else size.height
-      val baseRadius = minOf(size.width, effectiveStageH) * 0.315f * bounceScale
+      val metrics =
+        DioramaStageGeometry.computeMetrics(
+          width = size.width,
+          height = size.height,
+          isFullStageBackdrop = isFullStageBackdrop,
+          bounceScale = bounceScale,
+        )
+      val cx = metrics.cx
+      val cy = metrics.cy
+      val baseRadius = metrics.baseRadius
       val effectiveTiltX = animatedTilt.x + sensorTilt.tiltX * 26f
       val lightX = (atmosphere.keyLightX + effectiveTiltX * 0.004f).coerceIn(-1f, 1f)
       val stormFlashBoost =
@@ -378,10 +411,16 @@ private fun DrawScope.drawDioramaScene(
   isFullStageBackdrop: Boolean,
   scratch: DioramaDrawScratch,
 ) {
-  val cx = size.width * 0.5f
-  val cy = if (isFullStageBackdrop) size.height * 0.21f else size.height * 0.50f
-  val effectiveStageH = if (isFullStageBackdrop) size.height * 0.44f else size.height
-  val baseRadius = minOf(size.width, effectiveStageH) * 0.315f * bounceScale
+  val metrics =
+    DioramaStageGeometry.computeMetrics(
+      width = size.width,
+      height = size.height,
+      isFullStageBackdrop = isFullStageBackdrop,
+      bounceScale = bounceScale,
+    )
+  val cx = metrics.cx
+  val cy = metrics.cy
+  val baseRadius = metrics.baseRadius
 
   val tiltBack = animatedTilt * 0.35f
   val tiltMid = animatedTilt * 0.72f
@@ -437,7 +476,7 @@ private fun DrawScope.drawDioramaScene(
           if (isDay) {
             drawSculptedSun(
               center = Offset(cx + tiltMid.x, cy + tiltMid.y),
-              radius = baseRadius * 1.22f * pulse,
+              radius = baseRadius * DioramaStageGeometry.CLEAR_SUN_SCALE * pulse,
               rayRotation = driftPhase * (180f / PI.toFloat()) * 0.22f,
               sunCore = sunCore,
               sunMid = sunMid,
@@ -472,7 +511,7 @@ private fun DrawScope.drawDioramaScene(
               accent = colors.accent,
             )
             val moonCenter = Offset(cx + tiltMid.x, cy + tiltMid.y)
-            val moonRadius = baseRadius * 1.16f
+            val moonRadius = baseRadius * DioramaStageGeometry.CLEAR_MOON_SCALE
             drawSkinMoonOrbit(
               center = moonCenter,
               radius = moonRadius,
@@ -498,9 +537,9 @@ private fun DrawScope.drawDioramaScene(
             val sunCenter =
               Offset(
                 cx + lightX * baseRadius * 0.22f + tiltBack.x,
-                cy - baseRadius * 0.28f + tiltBack.y,
+                cy - baseRadius * 0.24f + tiltBack.y,
               )
-            val sunRad = baseRadius * 1.14f * pulse
+            val sunRad = baseRadius * DioramaStageGeometry.PARTLY_CLOUDY_SUN_SCALE * pulse
             drawPartlyCloudySunOrb(
               sunCenter = sunCenter,
               sunRad = sunRad,
@@ -526,8 +565,8 @@ private fun DrawScope.drawDioramaScene(
               skin = skin,
               accent = colors.accent,
             )
-            val moonCenter = Offset(cx + tiltBack.x, cy - baseRadius * 0.22f + tiltBack.y)
-            val moonRad = baseRadius * 1.16f
+            val moonCenter = Offset(cx + tiltBack.x, cy - baseRadius * 0.20f + tiltBack.y)
+            val moonRad = baseRadius * DioramaStageGeometry.PARTLY_CLOUDY_MOON_SCALE
             drawSkinMoonOrbit(
               center = moonCenter,
               radius = moonRad,
@@ -590,7 +629,7 @@ private fun DrawScope.drawDioramaScene(
               accent = colors.accent,
             )
             val moonCenter = Offset(cx + baseRadius * 0.12f + tiltBack.x, cy - baseRadius * 0.34f + tiltBack.y)
-            val moonRad = baseRadius * 0.88f
+            val moonRad = baseRadius * 0.72f
             drawSkinMoonOrbit(
               center = moonCenter,
               radius = moonRad,
@@ -656,7 +695,7 @@ private fun DrawScope.drawDioramaScene(
               accent = colors.accent,
             )
             val moonCenter = Offset(cx + tiltBack.x, cy - baseRadius * 0.25f + tiltBack.y)
-            val moonRad = baseRadius * 0.86f
+            val moonRad = baseRadius * 0.70f
             drawSkinMoonOrbit(
               center = moonCenter,
               radius = moonRad,
@@ -717,7 +756,7 @@ private fun DrawScope.drawDioramaScene(
               accent = colors.accent,
             )
             val moonCenter = Offset(cx - baseRadius * 0.28f + tiltBack.x, cy - baseRadius * 0.32f + tiltBack.y)
-            val moonRad = baseRadius * 0.78f
+            val moonRad = baseRadius * 0.66f
             drawSkinMoonOrbit(
               center = moonCenter,
               radius = moonRad,
@@ -774,7 +813,7 @@ private fun DrawScope.drawDioramaScene(
               accent = colors.accent,
             )
             val moonCenter = Offset(cx + baseRadius * 0.25f + tiltBack.x, cy - baseRadius * 0.32f + tiltBack.y)
-            val moonRad = baseRadius * 0.80f
+            val moonRad = baseRadius * 0.68f
             drawSkinMoonOrbit(
               center = moonCenter,
               radius = moonRad,

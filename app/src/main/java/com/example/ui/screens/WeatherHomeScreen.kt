@@ -55,9 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -74,12 +72,14 @@ import com.example.data.model.CityLoadState
 import com.example.data.model.CityWeather
 import com.example.data.model.RadarLoadState
 import com.example.data.model.SavedCity
+import com.example.data.model.WeatherCondition
 import com.example.data.repository.MoonPhaseCalculator
 import com.example.ui.components.CapsuleTimelineBar
 import com.example.ui.components.CompactDailyStrip
 import com.example.ui.components.DioramaParticleSimulation
 import com.example.ui.components.FeelsLikeBreakdownCard
 import com.example.ui.components.GlassmorphicPanel
+import com.example.ui.components.GlobalAtmosphericBackground
 import com.example.ui.components.HapticDetents
 import com.example.ui.components.HourlyScrubberCard
 import com.example.ui.components.MoonPhaseModalSheet
@@ -153,6 +153,11 @@ fun WeatherHomeScreen(
     if (activeSelectedHour > 0) activeWeather?.hourly?.getOrNull(activeSelectedHour) else null
   val activeRadarState = activeCity?.let { uiState.radarByCity[it.id] } ?: RadarLoadState.Loading
   val atmosphere = SkyPopTheme.atmosphere
+  val activeCondition =
+    activeScrubbedPoint?.condition ?: activeWeather?.condition ?: WeatherCondition.PARTLY_CLOUDY
+  val activeIsDay = activeScrubbedPoint?.isDay ?: activeWeather?.isDay ?: true
+  val activeWindKmh = activeScrubbedPoint?.windSpeedKmh ?: activeWeather?.windSpeedKmh ?: 8.0
+  val activeCloudPct = activeScrubbedPoint?.cloudCoverPct ?: activeWeather?.cloudCoverPct ?: 40
 
   val anySheetOpen =
     showCitySheet ||
@@ -169,48 +174,17 @@ fun WeatherHomeScreen(
       label = "modal_stage_blur",
     )
 
-  Box(
-    modifier =
-      Modifier.fillMaxSize()
-        .drawBehind {
-          drawRect(
-            brush =
-              Brush.verticalGradient(
-                0.0f to atmosphere.backdropTop,
-                0.48f to atmosphere.backdropMid,
-                1.0f to atmosphere.backdropBottom,
-              )
-          )
-          val glowCenter =
-            Offset(
-              x = size.width * atmosphere.ambientGlowCenterX,
-              y = size.height * atmosphere.ambientGlowCenterY,
-            )
-          val glowRadius = size.maxDimension * atmosphere.ambientGlowRadiusFactor
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(atmosphere.ambientGlowColor, Color.Transparent),
-                center = glowCenter,
-                radius = glowRadius,
-              ),
-            center = glowCenter,
-            radius = glowRadius,
-          )
-          val horizonCenter = Offset(size.width * 0.5f, size.height * 0.42f)
-          val horizonRadius = size.width * 0.95f
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(atmosphere.horizonGlowColor, Color.Transparent),
-                center = horizonCenter,
-                radius = horizonRadius,
-              ),
-            center = horizonCenter,
-            radius = horizonRadius,
-          )
-        }
-  ) {
+  Box(modifier = Modifier.fillMaxSize()) {
+    GlobalAtmosphericBackground(
+      condition = activeCondition,
+      isDay = activeIsDay,
+      windSpeedKmh = activeWindKmh,
+      cloudCoverPct = activeCloudPct,
+      atmosphere = atmosphere,
+      isPaused = showRadarSheet,
+      modifier = Modifier.fillMaxSize().testTag("global_atmospheric_background"),
+    )
+
     Column(
       modifier =
         Modifier.fillMaxSize()
@@ -772,7 +746,7 @@ private fun FullScreenWeatherBody(
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .weight(0.76f)
+            .weight(0.82f)
             .testTag("weather_diorama_stage")
             .pointerInput(hapticsEnabled) {
               detectTapGestures(
@@ -800,6 +774,8 @@ private fun FullScreenWeatherBody(
             }
       )
 
+      Spacer(modifier = Modifier.height(6.dp))
+
       // Towering 3D-beveled numeral + bold Title-Case condition label
       SculpturalHeroTemperature(
         tempC = displayTempC,
@@ -811,7 +787,7 @@ private fun FullScreenWeatherBody(
         hapticsEnabled = hapticsEnabled,
         onToggleFeelsLike = onToggleFeelsLike,
         atmosphere = cityAtmosphere,
-        modifier = Modifier.fillMaxWidth().weight(1.18f),
+        modifier = Modifier.fillMaxWidth().weight(1.12f),
       )
 
       Spacer(modifier = Modifier.height(10.dp))

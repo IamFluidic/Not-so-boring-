@@ -10,9 +10,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.WeatherCondition
 import com.example.ui.components.AccelerometerTiltMath
+import com.example.ui.components.AtmosphericBackdropMath
 import com.example.ui.components.BevelProfile
 import com.example.ui.components.BeveledNumeralRenderer
 import com.example.ui.components.DioramaParticleSimulation
+import com.example.ui.components.DioramaStageGeometry
 import com.example.ui.components.GlassmorphicSpec
 import com.example.ui.theme.WeatherSkin
 import org.junit.Assert.assertEquals
@@ -222,5 +224,64 @@ class ExampleRobolectricTest {
     // Deadband filters stationary accelerometer micro-jitter while preserving deliberate motion
     assertTrue(!AccelerometerTiltMath.exceedsThreshold(0.250f, 0.251f))
     assertTrue(AccelerometerTiltMath.exceedsThreshold(0.250f, 0.265f))
+  }
+
+  @Test
+  fun `sun and moon bounds fit cleanly above hero temperature region`() {
+    val stageWidth = 1080f
+    val stageHeight = 1980f
+    val metrics =
+      DioramaStageGeometry.computeMetrics(
+        width = stageWidth,
+        height = stageHeight,
+        isFullStageBackdrop = true,
+      )
+    val sunBottomY = metrics.cy + metrics.baseRadius * DioramaStageGeometry.CLEAR_SUN_SCALE
+    val moonBottomY = metrics.cy + metrics.baseRadius * DioramaStageGeometry.CLEAR_MOON_SCALE
+
+    // Bottom dock takes ~19% height; remaining 81% gives weight 0.82/(0.82+1.12) = ~34.2% to diorama slot
+    val heroRegionTopY = stageHeight * 0.34f
+    assertTrue(
+      "Expected clear sun bottom ($sunBottomY) above hero temp top ($heroRegionTopY)",
+      sunBottomY < heroRegionTopY,
+    )
+    assertTrue(
+      "Expected clear moon bottom ($moonBottomY) above hero temp top ($heroRegionTopY)",
+      moonBottomY < heroRegionTopY,
+    )
+  }
+
+  @Test
+  fun `global atmospheric background scales clouds mist and distant lightning envelopes`() {
+    val clearOpacity = AtmosphericBackdropMath.cloudLayerOpacity(WeatherCondition.CLEAR, 5)
+    val overcastOpacity = AtmosphericBackdropMath.cloudLayerOpacity(WeatherCondition.OVERCAST, 90)
+    val stormOpacity = AtmosphericBackdropMath.cloudLayerOpacity(WeatherCondition.THUNDERSTORM, 95)
+
+    assertEquals(0f, clearOpacity, 0.001f)
+    assertTrue("Expected overcast clouds > 0.20f, got $overcastOpacity", overcastOpacity > 0.20f)
+    assertTrue("Expected thunderstorm clouds >= overcast clouds", stormOpacity >= overcastOpacity)
+
+    assertTrue(
+      AtmosphericBackdropMath.cloudDriftSpeedFactor(35.0) >
+        AtmosphericBackdropMath.cloudDriftSpeedFactor(4.0)
+    )
+    assertTrue(
+      AtmosphericBackdropMath.mistOpacity(WeatherCondition.FOG, 0.72f) >
+        AtmosphericBackdropMath.mistOpacity(WeatherCondition.CLEAR, 0.04f)
+    )
+    assertEquals(1.0f, AtmosphericBackdropMath.stormPresenceTarget(WeatherCondition.THUNDERSTORM), 0.001f)
+    assertEquals(0f, AtmosphericBackdropMath.stormPresenceTarget(WeatherCondition.CLEAR), 0.001f)
+
+    // Distant lightning hits peak around 1.65s, quiets during calm interval 4.0s, and shifts anchor around 6.85s
+    val peakA = AtmosphericBackdropMath.lightningFlashEnvelope(1.65f)
+    val calmGap = AtmosphericBackdropMath.lightningFlashEnvelope(4.20f)
+    val peakB = AtmosphericBackdropMath.lightningFlashEnvelope(6.85f)
+    assertTrue("Expected strong flash peak at 1.65s, got $peakA", peakA > 0.90f)
+    assertEquals(0f, calmGap, 0.001f)
+    assertTrue("Expected second cluster flash at 6.85s, got $peakB", peakB > 0.80f)
+
+    val anchorA = AtmosphericBackdropMath.lightningStrikeAnchor(1.65f)
+    val anchorB = AtmosphericBackdropMath.lightningStrikeAnchor(6.85f)
+    assertTrue("Expected lightning clusters to shift across sky horizon", anchorA != anchorB)
   }
 }
