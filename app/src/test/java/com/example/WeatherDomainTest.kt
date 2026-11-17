@@ -245,4 +245,35 @@ class WeatherDomainTest {
     val movedToBottom = com.example.ui.screens.CityOrderHelper.move(movedToTop, fromIndex = 0, toIndex = 2)
     assertEquals(listOf("ny", "tk", "ld"), movedToBottom.map { it.id })
   }
+
+  @Test
+  fun widgetRenderer_resolvesSizeStylesAndBuildsFallbackSnapshot() {
+    assertEquals(
+      com.example.widget.WidgetSizeStyle.COMPACT,
+      com.example.widget.SkyPopWidgetRenderer.resolveSizeStyle(widthDp = 150, heightDp = 150),
+    )
+    assertEquals(
+      com.example.widget.WidgetSizeStyle.MEDIUM,
+      com.example.widget.SkyPopWidgetRenderer.resolveSizeStyle(widthDp = 260, heightDp = 140),
+    )
+    assertEquals(
+      com.example.widget.WidgetSizeStyle.EXPANDED,
+      com.example.widget.SkyPopWidgetRenderer.resolveSizeStyle(widthDp = 280, heightDp = 220),
+    )
+
+    val city =
+      com.example.data.model.SavedCity(
+        id = "sf",
+        name = "San Francisco",
+        region = "CA",
+        country = "US",
+        latitude = 37.77,
+        longitude = -122.41,
+      )
+    val prefsF = com.example.data.model.WeatherPreferences(useFahrenheit = true, useMph = true)
+    val snapshot = com.example.widget.WidgetSnapshot.fallback(city, prefsF)
+    assertEquals("San Francisco", snapshot.cityName)
+    assertEquals(70, snapshot.currentTempDisplay)
+    assertEquals(5, snapshot.hourlyItems.size)
+  }
 }

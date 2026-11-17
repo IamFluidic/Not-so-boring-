@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
-import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -82,13 +81,15 @@ data class WidgetSnapshot(
       val windKmh = currentPoint?.windSpeedKmh ?: weather.windSpeedKmh
       val humidity = currentPoint?.humidity ?: weather.humidity
       val uv = currentPoint?.uvIndex ?: weather.uvIndex
+      val precipProb = currentPoint?.precipProb ?: weather.precipProbNow
       val cloudCover = currentPoint?.cloudCoverPct ?: weather.cloudCoverPct
       val briefing =
         WittyCopyGenerator.generate(
           condition = condition,
           tempC = tempC,
-          windKmh = windKmh,
-          humidity = humidity,
+          feelsLikeC = feelsC,
+          windSpeedKmh = windKmh,
+          precipProb = precipProb,
           uvIndex = uv,
           isDay = isDay,
         )
@@ -147,11 +148,41 @@ data class WidgetSnapshot(
         wittyHeadline = "Crisp skies on deck — tap to refresh live telemetry.",
         hourlyItems =
           listOf(
-            WidgetForecastHourItem("NOW", "${UnitFormatter.formatTemp(21.0, useF)}°", WeatherCondition.PARTLY_CLOUDY, true, 10),
-            WidgetForecastHourItem("1PM", "${UnitFormatter.formatTemp(22.0, useF)}°", WeatherCondition.CLEAR, true, 5),
-            WidgetForecastHourItem("2PM", "${UnitFormatter.formatTemp(24.0, useF)}°", WeatherCondition.CLEAR, true, 5),
-            WidgetForecastHourItem("3PM", "${UnitFormatter.formatTemp(23.0, useF)}°", WeatherCondition.PARTLY_CLOUDY, true, 15),
-            WidgetForecastHourItem("4PM", "${UnitFormatter.formatTemp(20.0, useF)}°", WeatherCondition.PARTLY_CLOUDY, true, 20),
+            WidgetForecastHourItem(
+              "NOW",
+              "${UnitFormatter.formatTemp(21.0, useF)}°",
+              WeatherCondition.PARTLY_CLOUDY,
+              true,
+              10,
+            ),
+            WidgetForecastHourItem(
+              "1PM",
+              "${UnitFormatter.formatTemp(22.0, useF)}°",
+              WeatherCondition.CLEAR,
+              true,
+              5,
+            ),
+            WidgetForecastHourItem(
+              "2PM",
+              "${UnitFormatter.formatTemp(24.0, useF)}°",
+              WeatherCondition.CLEAR,
+              true,
+              5,
+            ),
+            WidgetForecastHourItem(
+              "3PM",
+              "${UnitFormatter.formatTemp(23.0, useF)}°",
+              WeatherCondition.PARTLY_CLOUDY,
+              true,
+              15,
+            ),
+            WidgetForecastHourItem(
+              "4PM",
+              "${UnitFormatter.formatTemp(20.0, useF)}°",
+              WeatherCondition.PARTLY_CLOUDY,
+              true,
+              20,
+            ),
           ),
       )
     }
@@ -210,7 +241,8 @@ object SkyPopWidgetRenderer {
 
     // Clip to tactile rounded card silhouette
     val cardRect = RectF(0f, 0f, w, h)
-    val clipPath = Path().apply { addRoundRect(cardRect, cornerRadius, cornerRadius, Path.Direction.CW) }
+    val clipPath =
+      Path().apply { addRoundRect(cardRect, cornerRadius, cornerRadius, Path.Direction.CW) }
     canvas.save()
     canvas.clipPath(clipPath)
 
@@ -277,9 +309,9 @@ object SkyPopWidgetRenderer {
             w * 0.8f,
             h,
             intArrayOf(
-              colors.cardHighlight.copy(alpha = if (colors.isDark) 0.42f else 0.72f).toArgb(),
-              colors.borderToken.copy(alpha = 0.25f).toArgb(),
-              colors.cardShadow.copy(alpha = 0.45f).toArgb(),
+              colors.surfaceHighlight.copy(alpha = if (colors.isDark) 0.42f else 0.72f).toArgb(),
+              colors.surfaceBorder.copy(alpha = 0.25f).toArgb(),
+              colors.surfaceShadow.copy(alpha = 0.45f).toArgb(),
             ),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
@@ -410,7 +442,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = groteskTypeface
         textSize = (h * 0.095f).coerceIn(20f, 34f)
-        color = colors.onSurface.toArgb()
+        color = colors.textPrimary.toArgb()
         isFakeBoldText = true
       }
     val maxCityWidth = (orbCenterX - orbRadius - pad * 1.3f).coerceAtLeast(w * 0.42f)
@@ -422,7 +454,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = monoTypeface
         textSize = (h * 0.056f).coerceIn(13f, 21f)
-        color = colors.accentSecondary.toArgb()
+        color = colors.secondaryAccent.toArgb()
         letterSpacing = 0.06f
       }
     val condBaseline = cityBaseline + condPaint.textSize * 1.35f
@@ -451,7 +483,7 @@ object SkyPopWidgetRenderer {
     // Bottom tactile pill with High / Low & Feels Like
     val pillPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colors.surfaceCard.copy(alpha = if (colors.isDark) 0.72f else 0.80f).toArgb()
+        color = colors.surface.copy(alpha = if (colors.isDark) 0.72f else 0.80f).toArgb()
       }
     val pillTop = h - pad - footerReserve * 0.88f
     val pillRect = RectF(pad, pillTop, w - pad, h - pad * 0.75f)
@@ -461,7 +493,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = jakartaTypeface
         textSize = (pillRect.height() * 0.48f).coerceIn(13f, 22f)
-        color = colors.onSurface.toArgb()
+        color = colors.textPrimary.toArgb()
         isFakeBoldText = true
       }
     val metaText =
@@ -497,7 +529,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = monoTypeface
         textSize = (h * 0.068f).coerceIn(13f, 20f)
-        color = colors.accentPrimary.toArgb()
+        color = colors.accent.toArgb()
         letterSpacing = 0.08f
         isFakeBoldText = true
       }
@@ -508,7 +540,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = groteskTypeface
         textSize = (h * 0.135f).coerceIn(24f, 42f)
-        color = colors.onSurface.toArgb()
+        color = colors.textPrimary.toArgb()
         isFakeBoldText = true
       }
     val cityY = badgeY + cityPaint.textSize * 1.08f
@@ -579,7 +611,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = jakartaTypeface
         textSize = (h * 0.068f).coerceIn(13f, 21f)
-        color = colors.onSurfaceMuted.toArgb()
+        color = colors.textSecondary.toArgb()
       }
     val copyY = h - pad * 0.85f
     canvas.drawText(
@@ -613,7 +645,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = monoTypeface
         textSize = (h * 0.042f).coerceIn(13f, 20f)
-        color = colors.accentPrimary.toArgb()
+        color = colors.accent.toArgb()
         letterSpacing = 0.08f
         isFakeBoldText = true
       }
@@ -629,7 +661,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = groteskTypeface
         textSize = (h * 0.088f).coerceIn(26f, 46f)
-        color = colors.onSurface.toArgb()
+        color = colors.textPrimary.toArgb()
         isFakeBoldText = true
       }
     val cityY = tagY + cityPaint.textSize * 1.06f
@@ -709,7 +741,7 @@ object SkyPopWidgetRenderer {
     val hourlyRect = RectF(pad, hourlyTop, w - pad, hourlyBottom)
     val deckPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colors.surfaceCard.copy(alpha = if (colors.isDark) 0.76f else 0.84f).toArgb()
+        color = colors.surface.copy(alpha = if (colors.isDark) 0.76f else 0.84f).toArgb()
       }
     val deckRadius = (hourlyRect.height() * 0.24f).coerceIn(18f, 32f)
     canvas.drawRoundRect(hourlyRect, deckRadius, deckRadius, deckPaint)
@@ -721,7 +753,7 @@ object SkyPopWidgetRenderer {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
           typeface = monoTypeface
           textSize = (hourlyRect.height() * 0.16f).coerceIn(11f, 18f)
-          color = colors.onSurfaceMuted.toArgb()
+          color = colors.textMuted.toArgb()
           textAlign = Paint.Align.CENTER
           isFakeBoldText = true
         }
@@ -729,7 +761,7 @@ object SkyPopWidgetRenderer {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
           typeface = groteskTypeface
           textSize = (hourlyRect.height() * 0.22f).coerceIn(14f, 24f)
-          color = colors.onSurface.toArgb()
+          color = colors.textPrimary.toArgb()
           textAlign = Paint.Align.CENTER
           isFakeBoldText = true
         }
@@ -767,7 +799,7 @@ object SkyPopWidgetRenderer {
   ) {
     val bgPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colors.surfaceCard.copy(alpha = if (colors.isDark) 0.74f else 0.82f).toArgb()
+        color = colors.surface.copy(alpha = if (colors.isDark) 0.74f else 0.82f).toArgb()
       }
     val radius = rect.height() * 0.5f
     canvas.drawRoundRect(rect, radius, radius, bgPaint)
@@ -776,7 +808,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f
-        color = colors.cardHighlight.copy(alpha = if (colors.isDark) 0.25f else 0.55f).toArgb()
+        color = colors.surfaceHighlight.copy(alpha = if (colors.isDark) 0.25f else 0.55f).toArgb()
       }
     canvas.drawRoundRect(rect, radius, radius, borderPaint)
 
@@ -784,7 +816,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.typeface = typeface
         textSize = (rect.height() * 0.44f).coerceIn(12f, 20f)
-        color = colors.onSurface.toArgb()
+        color = colors.textPrimary.toArgb()
         isFakeBoldText = true
       }
     val textY = rect.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f
@@ -827,18 +859,20 @@ object SkyPopWidgetRenderer {
         Bitmap.createBitmap(geom.fieldWidth, geom.fieldHeight, Bitmap.Config.ARGB_8888)
       val pixelScratch = IntArray(geom.fieldWidth * geom.fieldHeight)
       BeveledNumeralRenderer.shadeIntoBitmap(
-        geom = geom,
-        targetBitmap = workBitmap,
-        pixelScratch = pixelScratch,
+        geometry = geom,
+        bitmap = workBitmap,
+        pixelBuffer = pixelScratch,
         skin = skin,
-        lighting = lighting,
-        accentPrimary = colors.accentPrimary,
-        accentSecondary = colors.accentSecondary,
-        surfaceColor = colors.surfaceCard,
-        tiltPitchDeg = 2.4f,
-        tiltRollDeg = -3.2f,
-        shimmerPhase = 0.25f,
         isDark = colors.isDark,
+        topColor = lighting.heroNumeralTop,
+        midColor = lighting.heroNumeralMid,
+        bottomColor = lighting.heroNumeralBottom,
+        rimHighlight = lighting.heroRimHighlight,
+        deepShadow = lighting.heroCastShadow,
+        accentColor = colors.accent,
+        secondaryAccent = colors.secondaryAccent,
+        keyLightX = lighting.keyLightX,
+        keyLightY = lighting.keyLightY,
       )
 
       val drawLeft = left
@@ -884,7 +918,7 @@ object SkyPopWidgetRenderer {
               degCy + degRadius,
               intArrayOf(
                 lighting.heroRimHighlight.toArgb(),
-                colors.accentPrimary.toArgb(),
+                colors.accent.toArgb(),
                 lighting.heroNumeralBottom.toArgb(),
               ),
               floatArrayOf(0f, 0.5f, 1f),
@@ -898,7 +932,7 @@ object SkyPopWidgetRenderer {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
           typeface = antonTypeface
           textSize = boxHeight * 0.82f
-          color = colors.onSurface.toArgb()
+          color = colors.textPrimary.toArgb()
         }
       canvas.drawText("$numeralText°", left, top + boxHeight * 0.82f, fallbackPaint)
     }
@@ -924,7 +958,7 @@ object SkyPopWidgetRenderer {
             cy,
             radius * 1.45f,
             intArrayOf(
-              (if (isDay) lighting.sunCoreColor else colors.accentSecondary)
+              (if (isDay) lighting.sunCoreColor else colors.secondaryAccent)
                 .copy(alpha = 0.38f)
                 .toArgb(),
               AndroidColor.TRANSPARENT,
@@ -987,8 +1021,7 @@ object SkyPopWidgetRenderer {
     canvas.drawCircle(cx, cy, orbR, orbPaint)
 
     // 4. Tactile puffy cloud layer if cloudy, rainy, snowy, or partly cloudy
-    val showClouds =
-      condition != WeatherCondition.CLEAR || cloudCoverPct >= 25
+    val showClouds = condition != WeatherCondition.CLEAR || cloudCoverPct >= 25
     if (showClouds) {
       val cloudCenterY = cy + orbR * 0.42f
       val cloudWidth = radius * 1.55f
@@ -1015,7 +1048,7 @@ object SkyPopWidgetRenderer {
             style = Paint.Style.STROKE
             strokeWidth = (radius * 0.075f).coerceAtLeast(2.2f)
             strokeCap = Paint.Cap.ROUND
-            color = colors.accentSecondary.toArgb()
+            color = colors.rainBlue.toArgb()
           }
         for (i in -1..1) {
           val dx = cx + i * radius * 0.34f
@@ -1120,7 +1153,7 @@ object SkyPopWidgetRenderer {
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color =
           if (isDay) lighting.sunCoreColor.toArgb()
-          else colors.accentSecondary.toArgb()
+          else colors.secondaryAccent.toArgb()
       }
     canvas.drawCircle(cx, cy, radius * 0.72f, orbPaint)
 

@@ -16,6 +16,7 @@ import com.example.data.network.OpenMeteoNetwork
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.WeatherRepository
 import com.example.ui.theme.WeatherSkin
+import com.example.widget.SkyPopWidgetUpdater
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -232,6 +233,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         runCatching { weatherRepo.fetchCityWeather(city) }
           .onSuccess { weather ->
             weatherByCityFlow.update { it + (city.id to CityLoadState.Success(weather)) }
+            if (city.id == uiState.value.activeCityId || city.id == uiState.value.cities.firstOrNull()?.id) {
+              SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication(), weather)
+            }
           }
           .onFailure { err ->
             weatherByCityFlow.update {
@@ -295,6 +299,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
           weatherByCityFlow.update { it + (city.id to CityLoadState.Success(weather)) }
           selectedHourByCityFlow.update { it + (city.id to 0) }
           loadRadarForCity(city, weather.hourly.firstOrNull()?.isoTime?.take(13), force = true)
+          SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication(), weather)
         }
         .onFailure { err ->
           val existing = weatherByCityFlow.value[city.id]
@@ -315,7 +320,11 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun selectCity(cityId: String) {
-    viewModelScope.launch { prefsRepo.setActiveCityId(cityId) }
+    viewModelScope.launch {
+      prefsRepo.setActiveCityId(cityId)
+      val activeWeather = (weatherByCityFlow.value[cityId] as? CityLoadState.Success)?.data
+      SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication(), activeWeather)
+    }
   }
 
   fun selectScrubberHour(cityId: String, hourIndex: Int) {
@@ -419,6 +428,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
       if (firstCityChanged) {
         prefsRepo.setActiveCityId(newFirstCityId)
       }
+      val firstWeather = (weatherByCityFlow.value[newFirstCityId] as? CityLoadState.Success)?.data
+      SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication(), firstWeather)
     }
   }
 
@@ -472,19 +483,31 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun setUseFahrenheit(enabled: Boolean) {
-    viewModelScope.launch { prefsRepo.setUseFahrenheit(enabled) }
+    viewModelScope.launch {
+      prefsRepo.setUseFahrenheit(enabled)
+      SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication())
+    }
   }
 
   fun setUseMph(enabled: Boolean) {
-    viewModelScope.launch { prefsRepo.setUseMph(enabled) }
+    viewModelScope.launch {
+      prefsRepo.setUseMph(enabled)
+      SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication())
+    }
   }
 
   fun setSkin(skin: WeatherSkin) {
-    viewModelScope.launch { prefsRepo.setSkin(skin) }
+    viewModelScope.launch {
+      prefsRepo.setSkin(skin)
+      SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication())
+    }
   }
 
   fun setAppearanceMode(mode: ThemeAppearanceMode) {
-    viewModelScope.launch { prefsRepo.setAppearanceMode(mode) }
+    viewModelScope.launch {
+      prefsRepo.setAppearanceMode(mode)
+      SkyPopWidgetUpdater.pushWeatherAndSyncWidgets(getApplication())
+    }
   }
 
   fun setHapticsEnabled(enabled: Boolean) {

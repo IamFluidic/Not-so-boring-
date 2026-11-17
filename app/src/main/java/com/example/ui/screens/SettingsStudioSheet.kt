@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Widgets
+import android.widget.Toast
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import com.example.ui.components.TactileCard
 import com.example.ui.theme.SkyPopTheme
 import com.example.ui.theme.WeatherSkin
 import com.example.ui.theme.toPalette
+import com.example.widget.SkyPopWidgetUpdater
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -432,6 +436,101 @@ fun SettingsStudioSheet(
             testTag = "toggle_sound",
             onCheckedChange = onToggleSound,
           )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(20.dp))
+
+      val context = LocalContext.current
+      Text(
+        text = "HOME SCREEN WIDGETS",
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.textMuted,
+      )
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        TactileCard(
+          modifier = Modifier.weight(1f).testTag("pin_compact_widget_card"),
+          onClick = {
+            val pinned = SkyPopWidgetUpdater.requestPinWidget(context, compactWidget = true)
+            if (!pinned) {
+              Toast.makeText(
+                  context,
+                  "Long-press your home screen and choose Widgets → SkyPop",
+                  Toast.LENGTH_LONG,
+                )
+                .show()
+            }
+          },
+          cornerRadius = 18.dp,
+          hapticsEnabled = preferences.hapticsEnabled,
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Widgets,
+              contentDescription = null,
+              tint = colors.accent,
+              modifier = Modifier.size(22.dp),
+            )
+            Text(
+              text = "Compact (2×2)",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = colors.textPrimary,
+            )
+            Text(
+              text = "3D temp & sun/cloud orb",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.textSecondary,
+            )
+          }
+        }
+
+        TactileCard(
+          modifier = Modifier.weight(1f).testTag("pin_forecast_widget_card"),
+          onClick = {
+            val pinned = SkyPopWidgetUpdater.requestPinWidget(context, compactWidget = false)
+            if (!pinned) {
+              Toast.makeText(
+                  context,
+                  "Long-press your home screen and choose Widgets → SkyPop",
+                  Toast.LENGTH_LONG,
+                )
+                .show()
+            }
+          },
+          cornerRadius = 18.dp,
+          hapticsEnabled = preferences.hapticsEnabled,
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Widgets,
+              contentDescription = null,
+              tint = colors.secondaryAccent,
+              modifier = Modifier.size(22.dp),
+            )
+            Text(
+              text = "Forecast (4×2)",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = colors.textPrimary,
+            )
+            Text(
+              text = "Hourly strip & witty brief",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.textSecondary,
+            )
+          }
         }
       }
     }

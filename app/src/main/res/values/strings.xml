@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">SkyPop</string>
+    <string name="widget_compact_label">SkyPop • Sculptural Compact (2×2)</string>
+    <string name="widget_compact_desc">3D beveled temperature, dynamic sun &amp; cloud diorama, and active city at a glance.</string>
+    <string name="widget_forecast_label">SkyPop • Forecast Deck (4×2 / 4×3)</string>
+    <string name="widget_forecast_desc">Tactile studio weather card with 3D numerals, witty briefing, and hourly forecast strip.</string>
+    <string name="widget_content_description">SkyPop weather widget</string>
+    <string name="widget_refresh_description">Refresh weather</string>
 </resources>
