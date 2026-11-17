@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.WeatherCondition
 
@@ -61,31 +62,56 @@ object AtmosphereEngine {
     condition: WeatherCondition,
     cloudCoverPct: Int = 40,
     isWaxingMoon: Boolean = true,
+    appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
   ): ResolvedAtmosphere {
+    val effectiveTimeOfDay =
+      when (appearanceMode) {
+        ThemeAppearanceMode.AUTO -> timeOfDay
+        ThemeAppearanceMode.DAY ->
+          if (timeOfDay == TimeOfDayPhase.NIGHT || timeOfDay == TimeOfDayPhase.DUSK) {
+            TimeOfDayPhase.DAYLIGHT
+          } else {
+            timeOfDay
+          }
+        ThemeAppearanceMode.NIGHT -> TimeOfDayPhase.NIGHT
+      }
     val isHeavyStorm =
       condition == WeatherCondition.THUNDERSTORM || condition == WeatherCondition.HEAVY_RAIN
-    val isNightOrDusk = timeOfDay == TimeOfDayPhase.NIGHT || timeOfDay == TimeOfDayPhase.DUSK
+    val isNightOrDusk =
+      effectiveTimeOfDay == TimeOfDayPhase.NIGHT || effectiveTimeOfDay == TimeOfDayPhase.DUSK
+    val useDarkMode =
+      when (appearanceMode) {
+        ThemeAppearanceMode.DAY -> false
+        ThemeAppearanceMode.NIGHT -> true
+        ThemeAppearanceMode.AUTO -> isNightOrDusk || isHeavyStorm
+      }
 
     val baseStudio = resolveStudioAtmosphere(
-      timeOfDay = timeOfDay,
+      timeOfDay = effectiveTimeOfDay,
       condition = condition,
       cloudCoverPct = cloudCoverPct,
       isWaxingMoon = isWaxingMoon,
+      forceDarkOverride =
+        when (appearanceMode) {
+          ThemeAppearanceMode.DAY -> false
+          ThemeAppearanceMode.NIGHT -> true
+          ThemeAppearanceMode.AUTO -> null
+        },
     )
 
     if (skin == WeatherSkin.SUNLIT_CLAY) {
       return baseStudio
     }
 
-    // For custom skins, preserve the skin's signature palette while modulating
+    // For custom skins, preserve the skin's signature palette (day or night) while modulating
     // background depth, sky glow, and key-light physics by time of day & weather condition.
-    val skinBase = skin.toPalette(isNightAtmosphere = isNightOrDusk)
+    val skinBase = skin.toPalette(isNightAtmosphere = useDarkMode)
     val studioBackdrop = baseStudio.lighting
     val blendWeight =
       when (skin) {
-        WeatherSkin.MATCHA_MIST -> if (isNightOrDusk || isHeavyStorm) 0.56f else 0.34f
-        WeatherSkin.MIDNIGHT_ARCADE -> if (isNightOrDusk) 0.25f else 0.18f
-        WeatherSkin.COBALT_STUDIO -> if (isNightOrDusk) 0.28f else 0.20f
+        WeatherSkin.MATCHA_MIST -> if (useDarkMode) 0.36f else 0.30f
+        WeatherSkin.MIDNIGHT_ARCADE -> if (useDarkMode) 0.25f else 0.30f
+        WeatherSkin.COBALT_STUDIO -> if (useDarkMode) 0.28f else 0.30f
         WeatherSkin.SUNLIT_CLAY -> 1f
       }
 
@@ -94,26 +120,12 @@ object AtmosphereEngine {
     val blendedBottom = lerp(skinBase.backgroundDeep, studioBackdrop.backdropBottom, blendWeight)
 
     val adaptedColors =
-      if (skin == WeatherSkin.MATCHA_MIST && (isNightOrDusk || isHeavyStorm)) {
-        // Ensure crisp contrast on dark night/storm atmosphere when Matcha Mist shifts dark
-        skinBase.copy(
-          background = blendedMid,
-          backgroundDeep = blendedBottom,
-          surface = lerp(Color(0xFF1F2A24), studioBackdrop.backdropTop, 0.35f),
-          surfaceElevated = lerp(Color(0xFF28372F), studioBackdrop.backdropMid, 0.35f),
-          surfaceBorder = Color(0xFF394D42),
-          surfaceShadow = Color(0xFF0A0E0C),
-          textPrimary = Color(0xFFF0F6F1),
-          textSecondary = Color(0xFFB5C7BC),
-          textMuted = Color(0xFF7D9587),
-          isDark = true,
-        )
-      } else {
-        skinBase.copy(
-          background = blendedMid,
-          backgroundDeep = blendedBottom,
-        )
-      }
+      skinBase.copy(
+        background = blendedMid,
+        backgroundDeep = blendedBottom,
+        surface = lerp(skinBase.surface, blendedTop, 0.22f),
+        surfaceElevated = lerp(skinBase.surfaceElevated, blendedMid, 0.22f),
+      )
 
     val adaptedLighting =
       studioBackdrop.copy(
@@ -121,24 +133,25 @@ object AtmosphereEngine {
         backdropMid = blendedMid,
         backdropBottom = blendedBottom,
         ambientGlowColor =
-          lerp(studioBackdrop.ambientGlowColor, skinBase.accent, 0.28f)
+          lerp(studioBackdrop.ambientGlowColor, skinBase.accent, 0.32f)
             .copy(alpha = studioBackdrop.ambientGlowColor.alpha),
         cloudHighlightColor =
           lerp(studioBackdrop.cloudHighlightColor, skinBase.sculptCloud, 0.35f),
         cloudBodyColor = lerp(studioBackdrop.cloudBodyColor, skinBase.sculptCloud, 0.40f),
         cloudShadowColor = lerp(studioBackdrop.cloudShadowColor, skinBase.sculptCloudShadow, 0.40f),
-        rimLightColor = lerp(studioBackdrop.rimLightColor, skinBase.accent, 0.28f),
+        rimLightColor = lerp(studioBackdrop.rimLightColor, skinBase.accent, 0.32f),
         heroNumeralTop =
-          if (adaptedColors.isDark) lerp(Color(0xFF474442), skinBase.accent, 0.06f)
-          else studioBackdrop.heroNumeralTop,
+          if (adaptedColors.isDark) lerp(Color(0xFF474442), skinBase.accent, 0.10f)
+          else lerp(studioBackdrop.heroNumeralTop, skinBase.textPrimary, 0.22f),
         heroNumeralMid =
-          if (adaptedColors.isDark) lerp(Color(0xFF3A3836), skinBase.accent, 0.05f)
-          else studioBackdrop.heroNumeralMid,
+          if (adaptedColors.isDark) lerp(Color(0xFF3A3836), skinBase.accent, 0.08f)
+          else lerp(studioBackdrop.heroNumeralMid, skinBase.textPrimary, 0.22f),
         heroNumeralBottom =
-          if (adaptedColors.isDark) Color(0xFF2C2A29) else studioBackdrop.heroNumeralBottom,
+          if (adaptedColors.isDark) Color(0xFF2C2A29)
+          else lerp(studioBackdrop.heroNumeralBottom, skinBase.textPrimary, 0.25f),
         heroRimHighlight =
-          if (adaptedColors.isDark) lerp(Color(0xFF66625E), skinBase.accent, 0.16f)
-          else studioBackdrop.heroRimHighlight,
+          if (adaptedColors.isDark) lerp(Color(0xFF66625E), skinBase.accent, 0.22f)
+          else lerp(studioBackdrop.heroRimHighlight, skinBase.accent, 0.25f),
         heroCastShadow =
           if (adaptedColors.isDark) Color(0xFF121111) else studioBackdrop.heroCastShadow,
       )
@@ -151,11 +164,12 @@ object AtmosphereEngine {
     condition: WeatherCondition,
     cloudCoverPct: Int,
     isWaxingMoon: Boolean,
+    forceDarkOverride: Boolean? = null,
   ): ResolvedAtmosphere {
     val isNightOrDusk = timeOfDay == TimeOfDayPhase.NIGHT || timeOfDay == TimeOfDayPhase.DUSK
     val isHeavyStorm =
       condition == WeatherCondition.THUNDERSTORM || condition == WeatherCondition.HEAVY_RAIN
-    val useDarkPalette = isNightOrDusk || isHeavyStorm
+    val useDarkPalette = forceDarkOverride ?: (isNightOrDusk || isHeavyStorm)
 
     // Key light direction vector driven by Sun/Moon azimuth & elevation
     val (rawLightX, rawLightY, glowX, glowY) =
@@ -525,57 +539,59 @@ object AtmosphereEngine {
         }
 
       // Clear / Partly Cloudy: full astronomical time-of-day sculptural studio lighting
-      else ->
+      else -> {
+        val isPartlyCloudy = condition == WeatherCondition.PARTLY_CLOUDY
         when (timeOfDay) {
           TimeOfDayPhase.DAWN ->
             BackdropSet(
-              top = Color(0xFFF4EAE6),
-              mid = Color(0xFFFAF3EE),
-              bottom = Color(0xFFECE0DB),
-              ambientGlow = Color(0xFFFF8C6B).copy(alpha = 0.24f),
-              horizonGlow = Color(0xFFFFB496).copy(alpha = 0.22f),
+              top = if (isPartlyCloudy) Color(0xFFEEE4E0) else Color(0xFFF6EBE5),
+              mid = if (isPartlyCloudy) Color(0xFFF5ECE6) else Color(0xFFFCF4EE),
+              bottom = if (isPartlyCloudy) Color(0xFFE4D8D4) else Color(0xFFEDE0DA),
+              ambientGlow = Color(0xFFFF8C6B).copy(alpha = if (isPartlyCloudy) 0.22f else 0.30f),
+              horizonGlow = Color(0xFFFFB496).copy(alpha = 0.26f),
             )
           TimeOfDayPhase.MORNING ->
             BackdropSet(
-              top = Color(0xFFF3F6FC),
-              mid = Color(0xFFFAFBFD),
-              bottom = Color(0xFFEAEEF6),
-              ambientGlow = Color(0xFFFF5E6C).copy(alpha = 0.14f),
-              horizonGlow = Color(0xFFDCE8FA).copy(alpha = 0.28f),
+              top = if (isPartlyCloudy) Color(0xFFE9F0FA) else Color(0xFFF1F6FD),
+              mid = if (isPartlyCloudy) Color(0xFFF3F6FC) else Color(0xFFFAFBFD),
+              bottom = if (isPartlyCloudy) Color(0xFFDFE6F2) else Color(0xFFE8EEF8),
+              ambientGlow = Color(0xFFFF7A59).copy(alpha = if (isPartlyCloudy) 0.16f else 0.22f),
+              horizonGlow = Color(0xFFD8E8FC).copy(alpha = 0.32f),
             )
           TimeOfDayPhase.DAYLIGHT ->
             BackdropSet(
-              top = Color(0xFFFAFAFC),
-              mid = Color(0xFFF7F8FA),
-              bottom = Color(0xFFECEDF3),
-              ambientGlow = Color(0xFFFF2E43).copy(alpha = 0.11f),
-              horizonGlow = Color(0xFFE6E9F2).copy(alpha = 0.24f),
+              top = if (isPartlyCloudy) Color(0xFFEDF2FA) else Color(0xFFF7FAFF),
+              mid = if (isPartlyCloudy) Color(0xFFF4F6FB) else Color(0xFFFAFBFD),
+              bottom = if (isPartlyCloudy) Color(0xFFE2E8F2) else Color(0xFFECF1F9),
+              ambientGlow = Color(0xFFFF6B4A).copy(alpha = if (isPartlyCloudy) 0.13f else 0.18f),
+              horizonGlow = Color(0xFFE2ECFA).copy(alpha = 0.28f),
             )
           TimeOfDayPhase.GOLDEN_HOUR ->
             BackdropSet(
-              top = Color(0xFFF9ECE2),
-              mid = Color(0xFFFCF3EC),
-              bottom = Color(0xFFEEDDD0),
-              ambientGlow = Color(0xFFFF7A3B).copy(alpha = 0.26f),
-              horizonGlow = Color(0xFFFFB36B).copy(alpha = 0.24f),
+              top = if (isPartlyCloudy) Color(0xFFF3E6DC) else Color(0xFFFAEDE2),
+              mid = if (isPartlyCloudy) Color(0xFFF8EFE8) else Color(0xFFFCF4EC),
+              bottom = if (isPartlyCloudy) Color(0xFFE6D5C9) else Color(0xFFEEDDD0),
+              ambientGlow = Color(0xFFFF7A3B).copy(alpha = if (isPartlyCloudy) 0.24f else 0.32f),
+              horizonGlow = Color(0xFFFFB36B).copy(alpha = 0.28f),
             )
           TimeOfDayPhase.DUSK ->
             BackdropSet(
               top = Color(0xFF2B283E),
               mid = Color(0xFF232132),
               bottom = Color(0xFF161522),
-              ambientGlow = Color(0xFFFF5C77).copy(alpha = 0.20f),
-              horizonGlow = Color(0xFF7B61FF).copy(alpha = 0.14f),
+              ambientGlow = Color(0xFFFF5C77).copy(alpha = 0.22f),
+              horizonGlow = Color(0xFF7B61FF).copy(alpha = 0.16f),
             )
           TimeOfDayPhase.NIGHT ->
             BackdropSet(
               top = Color(0xFF1D1E21),
               mid = Color(0xFF191A1E),
               bottom = Color(0xFF121316),
-              ambientGlow = Color(0xFFDDE6F5).copy(alpha = 0.14f),
-              horizonGlow = Color(0xFF2E3440).copy(alpha = 0.18f),
+              ambientGlow = Color(0xFFDDE6F5).copy(alpha = 0.16f),
+              horizonGlow = Color(0xFF2E3440).copy(alpha = 0.20f),
             )
         }
+      }
     }
   }
 

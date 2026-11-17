@@ -10,6 +10,7 @@ import com.example.data.model.CityLoadState
 import com.example.data.model.RadarLayer
 import com.example.data.model.RadarLoadState
 import com.example.data.model.SavedCity
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.WeatherPreferences
 import com.example.data.network.OpenMeteoNetwork
 import com.example.data.preferences.UserPreferencesRepository
@@ -408,6 +409,19 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun reorderCities(newOrder: List<SavedCity>) {
+    val previousCities = uiState.value.cities
+    if (newOrder.isEmpty() || newOrder == previousCities) return
+    val newFirstCityId = newOrder.first().id
+    val firstCityChanged = previousCities.firstOrNull()?.id != newFirstCityId
+    viewModelScope.launch {
+      prefsRepo.saveCities(newOrder)
+      if (firstCityChanged) {
+        prefsRepo.setActiveCityId(newFirstCityId)
+      }
+    }
+  }
+
   @SuppressLint("MissingPermission")
   fun fetchCurrentGpsLocation(onFinished: (() -> Unit)? = null) {
     viewModelScope.launch {
@@ -467,6 +481,10 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
   fun setSkin(skin: WeatherSkin) {
     viewModelScope.launch { prefsRepo.setSkin(skin) }
+  }
+
+  fun setAppearanceMode(mode: ThemeAppearanceMode) {
+    viewModelScope.launch { prefsRepo.setAppearanceMode(mode) }
   }
 
   fun setHapticsEnabled(enabled: Boolean) {

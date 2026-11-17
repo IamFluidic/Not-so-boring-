@@ -30,7 +30,7 @@ import kotlin.math.abs
  */
 object AccelerometerTiltMath {
   private const val GRAVITY_EARTH = 9.81f
-  private const val FILTER_ALPHA = 0.16f
+  private const val FILTER_ALPHA = 0.22f
   internal const val SNAPSHOT_WRITE_EPSILON = 0.004f
 
   data class TiltSample(
@@ -159,13 +159,13 @@ fun rememberAccelerometerTiltState(enabled: Boolean = true): AccelerometerTiltSt
 
     fun registerIfNeeded() {
       if (!registered) {
-        // SENSOR_DELAY_UI (~16Hz) + 33ms FIFO batching keeps CPU/sensor wakeups low
+        // SENSOR_DELAY_GAME (~50Hz) + 16ms FIFO batching delivers 60fps-smooth tilt response
         registered =
           sensorManager.registerListener(
             listener,
             accelerometer,
-            SensorManager.SENSOR_DELAY_UI,
-            33_000,
+            SensorManager.SENSOR_DELAY_GAME,
+            16_000,
           )
       }
     }

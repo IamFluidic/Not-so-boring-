@@ -193,10 +193,22 @@ sealed interface CityLoadState {
   data class Error(val message: String, val cached: CityWeather? = null) : CityLoadState
 }
 
+enum class ThemeAppearanceMode(val id: String, val label: String) {
+  AUTO("auto", "Auto (Sun/Moon)"),
+  DAY("day", "Day Mode"),
+  NIGHT("night", "Night Mode");
+
+  companion object {
+    fun fromId(id: String?): ThemeAppearanceMode =
+      entries.firstOrNull { it.id == id } ?: AUTO
+  }
+}
+
 data class WeatherPreferences(
   val useFahrenheit: Boolean = false,
   val useMph: Boolean = false,
   val skin: WeatherSkin = WeatherSkin.SUNLIT_CLAY,
+  val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
   val hapticsEnabled: Boolean = true,
   val soundEffectsEnabled: Boolean = true,
 )

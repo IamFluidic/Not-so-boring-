@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.WeatherPreferences
 import com.example.ui.components.TactileCard
 import com.example.ui.theme.SkyPopTheme
@@ -54,6 +55,7 @@ fun SettingsStudioSheet(
   onOpenFeelsLikeDetails: () -> Unit,
   onOpenMoonPhase: () -> Unit,
   onSelectSkin: (WeatherSkin) -> Unit,
+  onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit,
   onToggleFahrenheit: (Boolean) -> Unit,
   onToggleMph: (Boolean) -> Unit,
   onToggleHaptics: (Boolean) -> Unit,
@@ -262,7 +264,48 @@ fun SettingsStudioSheet(
       Spacer(modifier = Modifier.height(18.dp))
 
       Text(
-        text = "COLOR SKIN",
+        text = "APPEARANCE MODE",
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.textMuted,
+      )
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        ThemeAppearanceMode.entries.forEach { mode ->
+          val isSelected = preferences.appearanceMode == mode
+          TactileCard(
+            cornerRadius = 16.dp,
+            containerColor = if (isSelected) colors.accent else colors.surfaceElevated,
+            borderColor = if (isSelected) colors.accent else colors.surfaceBorder,
+            hapticsEnabled = preferences.hapticsEnabled,
+            onClick = { onSelectAppearanceMode(mode) },
+            modifier =
+              Modifier.weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("appearance_mode_${mode.id}"),
+          ) {
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = mode.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isSelected) colors.onAccent else colors.textPrimary,
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(18.dp))
+
+      Text(
+        text = "COLOR SKIN (DAY & NIGHT)",
         style = MaterialTheme.typography.labelMedium,
         color = colors.textMuted,
       )
@@ -270,7 +313,8 @@ fun SettingsStudioSheet(
 
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WeatherSkin.entries.forEach { skin ->
-          val previewPalette = skin.toPalette()
+          val dayPalette = skin.toPalette(isNightAtmosphere = false)
+          val nightPalette = skin.toPalette(isNightAtmosphere = true)
           val selected = preferences.skin == skin
           TactileCard(
             cornerRadius = 20.dp,
@@ -288,20 +332,28 @@ fun SettingsStudioSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                // Show Day Background + Night Background + Signature Accent swatches
+                Row(horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
                   Box(
                     modifier =
-                      Modifier.size(28.dp)
+                      Modifier.size(26.dp)
                         .clip(CircleShape)
-                        .background(previewPalette.background)
-                        .border(1.5.dp, previewPalette.surfaceBorder, CircleShape)
+                        .background(dayPalette.background)
+                        .border(1.5.dp, dayPalette.surfaceBorder, CircleShape)
                   )
                   Box(
                     modifier =
-                      Modifier.size(28.dp)
+                      Modifier.size(26.dp)
                         .clip(CircleShape)
-                        .background(previewPalette.accent)
-                        .border(1.5.dp, previewPalette.surface, CircleShape)
+                        .background(nightPalette.background)
+                        .border(1.5.dp, nightPalette.surfaceBorder, CircleShape)
+                  )
+                  Box(
+                    modifier =
+                      Modifier.size(26.dp)
+                        .clip(CircleShape)
+                        .background(dayPalette.accent)
+                        .border(1.5.dp, dayPalette.surface, CircleShape)
                   )
                 }
 

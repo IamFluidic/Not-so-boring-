@@ -50,16 +50,16 @@ internal object AtmosphericBackdropMath {
   fun cloudLayerOpacity(condition: WeatherCondition, cloudCoverPct: Int): Float {
     val cover = (cloudCoverPct / 100f).coerceIn(0f, 1f)
     return when (condition) {
-      WeatherCondition.CLEAR -> if (cloudCoverPct <= 12) 0f else (cover - 0.12f) * 0.09f
-      WeatherCondition.PARTLY_CLOUDY -> 0.11f + cover * 0.06f
-      WeatherCondition.OVERCAST -> 0.19f + cover * 0.05f
-      WeatherCondition.FOG -> 0.18f + cover * 0.04f
-      WeatherCondition.DRIZZLE -> 0.17f + cover * 0.05f
-      WeatherCondition.RAIN -> 0.20f + cover * 0.05f
-      WeatherCondition.HEAVY_RAIN -> 0.23f + cover * 0.05f
-      WeatherCondition.SNOW -> 0.17f + cover * 0.05f
-      WeatherCondition.THUNDERSTORM -> 0.25f + cover * 0.05f
-    }.coerceIn(0f, 0.32f)
+      WeatherCondition.CLEAR -> if (cloudCoverPct <= 12) 0f else (cover - 0.12f) * 0.16f
+      WeatherCondition.PARTLY_CLOUDY -> 0.17f + cover * 0.10f
+      WeatherCondition.OVERCAST -> 0.25f + cover * 0.08f
+      WeatherCondition.FOG -> 0.24f + cover * 0.06f
+      WeatherCondition.DRIZZLE -> 0.22f + cover * 0.07f
+      WeatherCondition.RAIN -> 0.25f + cover * 0.08f
+      WeatherCondition.HEAVY_RAIN -> 0.28f + cover * 0.07f
+      WeatherCondition.SNOW -> 0.22f + cover * 0.07f
+      WeatherCondition.THUNDERSTORM -> 0.30f + cover * 0.07f
+    }.coerceIn(0f, 0.38f)
   }
 
   fun cloudDriftSpeedFactor(windSpeedKmh: Double): Float {
@@ -70,17 +70,17 @@ internal object AtmosphericBackdropMath {
   fun mistOpacity(condition: WeatherCondition, hazeDensity: Float): Float {
     val base =
       when (condition) {
-        WeatherCondition.FOG -> 0.26f
-        WeatherCondition.DRIZZLE -> 0.14f
-        WeatherCondition.OVERCAST -> 0.13f
-        WeatherCondition.RAIN -> 0.14f
-        WeatherCondition.HEAVY_RAIN -> 0.17f
-        WeatherCondition.THUNDERSTORM -> 0.15f
-        WeatherCondition.SNOW -> 0.16f
-        WeatherCondition.PARTLY_CLOUDY -> 0.05f
+        WeatherCondition.FOG -> 0.28f
+        WeatherCondition.DRIZZLE -> 0.15f
+        WeatherCondition.OVERCAST -> 0.14f
+        WeatherCondition.RAIN -> 0.16f
+        WeatherCondition.HEAVY_RAIN -> 0.19f
+        WeatherCondition.THUNDERSTORM -> 0.17f
+        WeatherCondition.SNOW -> 0.18f
+        WeatherCondition.PARTLY_CLOUDY -> 0.06f
         WeatherCondition.CLEAR -> 0f
       }
-    return (base * (0.7f + hazeDensity * 0.55f)).coerceIn(0f, 0.30f)
+    return (base * (0.7f + hazeDensity * 0.55f)).coerceIn(0f, 0.32f)
   }
 
   fun stormPresenceTarget(condition: WeatherCondition): Float =
@@ -146,27 +146,27 @@ internal object AtmosphericBackdropMath {
         when {
           isNightOrDusk -> Color(0xFF3E56A8).copy(alpha = 0.09f)
           timeOfDay == TimeOfDayPhase.DAWN || timeOfDay == TimeOfDayPhase.GOLDEN_HOUR ->
-            Color(0xFFFFA73B).copy(alpha = 0.14f)
-          else -> Color(0xFFFFB74D).copy(alpha = 0.12f)
+            Color(0xFFFFA73B).copy(alpha = 0.15f)
+          else -> Color(0xFFFFB74D).copy(alpha = 0.13f)
         }
       WeatherCondition.PARTLY_CLOUDY ->
-        if (isNightOrDusk) Color(0xFF475B8E).copy(alpha = 0.08f)
-        else Color(0xFFFFC978).copy(alpha = 0.07f)
+        if (isNightOrDusk) Color(0xFF475B8E).copy(alpha = 0.09f)
+        else Color(0xFFFFC978).copy(alpha = 0.09f)
       WeatherCondition.OVERCAST ->
-        Color(0xFF7D8FA8).copy(alpha = if (isNightOrDusk) 0.07f else 0.09f)
+        Color(0xFF7D8FA8).copy(alpha = if (isNightOrDusk) 0.08f else 0.11f)
       WeatherCondition.FOG ->
-        Color(0xFF9FB8C4).copy(alpha = if (isNightOrDusk) 0.08f else 0.11f)
+        Color(0xFF9FB8C4).copy(alpha = if (isNightOrDusk) 0.09f else 0.12f)
       WeatherCondition.DRIZZLE ->
-        Color(0xFF5E93C2).copy(alpha = if (isNightOrDusk) 0.08f else 0.10f)
+        Color(0xFF5E93C2).copy(alpha = if (isNightOrDusk) 0.09f else 0.11f)
       WeatherCondition.RAIN ->
-        Color(0xFF3C82D6).copy(alpha = if (isNightOrDusk) 0.10f else 0.12f)
+        Color(0xFF3C82D6).copy(alpha = if (isNightOrDusk) 0.11f else 0.13f)
       WeatherCondition.HEAVY_RAIN ->
-        Color(0xFF2B62B5).copy(alpha = if (isNightOrDusk) 0.11f else 0.14f)
+        Color(0xFF2B62B5).copy(alpha = if (isNightOrDusk) 0.12f else 0.15f)
       WeatherCondition.SNOW ->
-        if (isNightOrDusk) Color(0xFF5CA8FF).copy(alpha = 0.11f)
-        else Color(0xFF7EC8FF).copy(alpha = 0.13f)
+        if (isNightOrDusk) Color(0xFF5CA8FF).copy(alpha = 0.12f)
+        else Color(0xFF7EC8FF).copy(alpha = 0.14f)
       WeatherCondition.THUNDERSTORM ->
-        Color(0xFF5A49B8).copy(alpha = if (isNightOrDusk) 0.12f else 0.14f)
+        Color(0xFF5A49B8).copy(alpha = if (isNightOrDusk) 0.13f else 0.15f)
     }
   }
 }
@@ -366,7 +366,7 @@ fun GlobalAtmosphericBackground(
   LaunchedEffect(isAnimating, windSpeedKmh) {
     if (!isAnimating) return@LaunchedEffect
     val speedFactor = AtmosphericBackdropMath.cloudDriftSpeedFactor(windSpeedKmh)
-    val minStepNanos = 32_000_000L // ~30fps for calm battery-friendly atmospheric motion
+    val minStepNanos = 16_000_000L // ~60fps for ultra-fluid cloud, sunbeam, and star motion
     var lastNanos = 0L
     while (isActive) {
       withFrameNanos { frameNanos ->
@@ -561,15 +561,33 @@ private fun DrawScope.drawCrepuscularSunbeams(
   val w = size.width
   val h = size.height
   val originX = w * (0.5f + keyLightX * 0.36f)
-  val originY = -h * 0.05f
+  val originY = h * 0.14f
   val driftShift = sin(time * 0.25f) * w * 0.06f
 
-  for (i in 0 until 3) {
+  // Radiant solar corona bloom around the upper sky sun position
+  drawCircle(
+    brush =
+      Brush.radialGradient(
+        colors =
+          listOf(
+            Color.White.copy(alpha = 0.22f * visibility),
+            beamColor.copy(alpha = 0.18f * visibility),
+            Color.Transparent,
+          ),
+        center = Offset(originX + driftShift * 0.35f, originY),
+        radius = w * 0.65f,
+      ),
+    center = Offset(originX + driftShift * 0.35f, originY),
+    radius = w * 0.65f,
+  )
+
+  // Soft angled crepuscular light shafts streaming down from the sun
+  for (i in 0 until 4) {
     val sway = sin(time * (0.18f + i * 0.05f) + i * 1.4f) * w * 0.05f
-    val targetX = w * (0.22f + i * 0.28f) + driftShift + sway
-    val beamCenter = Offset((originX + targetX) * 0.5f, h * (0.26f + i * 0.07f))
-    val radius = w * (0.48f + i * 0.08f)
-    val alpha = (0.045f + 0.025f * sin(time * 0.4f + i)) * visibility
+    val targetX = w * (0.16f + i * 0.22f) + driftShift + sway
+    val beamCenter = Offset((originX + targetX) * 0.5f, h * (0.24f + i * 0.065f))
+    val radius = w * (0.50f + i * 0.07f)
+    val alpha = (0.065f + 0.030f * sin(time * 0.4f + i)) * visibility
     drawCircle(
       brush =
         Brush.radialGradient(

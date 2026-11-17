@@ -72,6 +72,7 @@ import com.example.data.model.CityLoadState
 import com.example.data.model.CityWeather
 import com.example.data.model.RadarLoadState
 import com.example.data.model.SavedCity
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.WeatherCondition
 import com.example.data.repository.MoonPhaseCalculator
 import com.example.ui.components.CapsuleTimelineBar
@@ -89,6 +90,7 @@ import com.example.ui.components.TactilePillButton
 import com.example.ui.components.WeatherDioramaCanvas
 import com.example.ui.components.WeatherRadarFullScreenSheet
 import com.example.ui.components.captureGlassBackdrop
+import com.example.ui.components.rememberAccelerometerTiltState
 import com.example.ui.components.rememberDynamicBackdropState
 import com.example.ui.theme.AtmosphereEngine
 import com.example.ui.theme.SkyPopTheme
@@ -155,7 +157,13 @@ fun WeatherHomeScreen(
   val atmosphere = SkyPopTheme.atmosphere
   val activeCondition =
     activeScrubbedPoint?.condition ?: activeWeather?.condition ?: WeatherCondition.PARTLY_CLOUDY
-  val activeIsDay = activeScrubbedPoint?.isDay ?: activeWeather?.isDay ?: true
+  val rawActiveIsDay = activeScrubbedPoint?.isDay ?: activeWeather?.isDay ?: true
+  val activeIsDay =
+    when (uiState.preferences.appearanceMode) {
+      ThemeAppearanceMode.AUTO -> rawActiveIsDay
+      ThemeAppearanceMode.DAY -> true
+      ThemeAppearanceMode.NIGHT -> false
+    }
   val activeWindKmh = activeScrubbedPoint?.windSpeedKmh ?: activeWeather?.windSpeedKmh ?: 8.0
   val activeCloudPct = activeScrubbedPoint?.cloudCoverPct ?: activeWeather?.cloudCoverPct ?: 40
 
@@ -242,6 +250,7 @@ fun WeatherHomeScreen(
           cityCount = cities.size,
           currentCityPage = page,
           useFahrenheit = uiState.preferences.useFahrenheit,
+          appearanceMode = uiState.preferences.appearanceMode,
           showFeelsLike = showFeelsLikeOnHero,
           hapticsEnabled = uiState.preferences.hapticsEnabled,
           onToggleFeelsLike = {
@@ -287,6 +296,10 @@ fun WeatherHomeScreen(
           viewModel.playPopSoundIfEnabled()
           viewModel.removeCity(id)
         },
+        onReorderCities = { newOrder ->
+          viewModel.playTickSoundIfEnabled()
+          viewModel.reorderCities(newOrder)
+        },
         onUseGpsLocation = {
           viewModel.playPopSoundIfEnabled()
           viewModel.fetchCurrentGpsLocation()
@@ -317,6 +330,10 @@ fun WeatherHomeScreen(
         onSelectSkin = { skin ->
           viewModel.playPopSoundIfEnabled()
           viewModel.setSkin(skin)
+        },
+        onSelectAppearanceMode = { mode ->
+          viewModel.playPopSoundIfEnabled()
+          viewModel.setAppearanceMode(mode)
         },
         onToggleFahrenheit = { enabled ->
           viewModel.playPopSoundIfEnabled()
@@ -533,6 +550,7 @@ private fun FullScreenWeatherStage(
   cityCount: Int,
   currentCityPage: Int,
   useFahrenheit: Boolean,
+  appearanceMode: ThemeAppearanceMode,
   showFeelsLike: Boolean,
   hapticsEnabled: Boolean,
   onToggleFeelsLike: () -> Unit,
@@ -561,6 +579,7 @@ private fun FullScreenWeatherStage(
           cityCount = cityCount,
           currentCityPage = currentCityPage,
           useFahrenheit = useFahrenheit,
+          appearanceMode = appearanceMode,
           showFeelsLike = showFeelsLike,
           hapticsEnabled = hapticsEnabled,
           onToggleFeelsLike = onToggleFeelsLike,
@@ -627,6 +646,7 @@ private fun FullScreenWeatherStage(
         cityCount = cityCount,
         currentCityPage = currentCityPage,
         useFahrenheit = useFahrenheit,
+        appearanceMode = appearanceMode,
         showFeelsLike = showFeelsLike,
         hapticsEnabled = hapticsEnabled,
         onToggleFeelsLike = onToggleFeelsLike,
@@ -647,6 +667,7 @@ private fun FullScreenWeatherBody(
   cityCount: Int,
   currentCityPage: Int,
   useFahrenheit: Boolean,
+  appearanceMode: ThemeAppearanceMode,
   showFeelsLike: Boolean,
   hapticsEnabled: Boolean,
   onToggleFeelsLike: () -> Unit,
@@ -663,7 +684,13 @@ private fun FullScreenWeatherBody(
   val displayTempC = scrubbedPoint?.tempC ?: weather.currentTempC
   val displayFeelsLike = scrubbedPoint?.feelsLikeResult ?: weather.feelsLikeResult
   val displayCondition = scrubbedPoint?.condition ?: weather.condition
-  val displayIsDay = scrubbedPoint?.isDay ?: weather.isDay
+  val rawDisplayIsDay = scrubbedPoint?.isDay ?: weather.isDay
+  val displayIsDay =
+    when (appearanceMode) {
+      ThemeAppearanceMode.AUTO -> rawDisplayIsDay
+      ThemeAppearanceMode.DAY -> true
+      ThemeAppearanceMode.NIGHT -> false
+    }
   val displayWindKmh = scrubbedPoint?.windSpeedKmh ?: weather.windSpeedKmh
   val displayCloudPct = scrubbedPoint?.cloudCoverPct ?: weather.cloudCoverPct
   val displayPhase = scrubbedPoint?.timeOfDayPhase ?: weather.timeOfDayPhase
@@ -680,6 +707,7 @@ private fun FullScreenWeatherBody(
     } else {
       remember(
         colors.skin,
+        appearanceMode,
         displayPhase,
         displayCondition,
         displayCloudPct,
@@ -691,6 +719,7 @@ private fun FullScreenWeatherBody(
           condition = displayCondition,
           cloudCoverPct = displayCloudPct,
           isWaxingMoon = displayMoonPhase.isWaxing,
+          appearanceMode = appearanceMode,
         ).lighting
       }
     }
@@ -698,6 +727,7 @@ private fun FullScreenWeatherBody(
   // Allocate GPU GraphicsLayer backdrop only for the visible active page; skip recording when occluded by modals
   val backdropState = if (isActivePage) rememberDynamicBackdropState() else null
   val sharedParticleSystem = remember { DioramaParticleSimulation() }
+  val sensorTilt = rememberAccelerometerTiltState(enabled = isActivePage && !isOccludedByModal)
   val haptic = LocalHapticFeedback.current
   var dragTilt by remember { mutableStateOf(Offset.Zero) }
   var bounceTriggerCount by remember { mutableIntStateOf(0) }
@@ -717,6 +747,7 @@ private fun FullScreenWeatherBody(
         condition = displayCondition,
         isDay = displayIsDay,
         windSpeedKmh = displayWindKmh,
+        cloudCoverPct = displayCloudPct,
         hapticsEnabled = hapticsEnabled,
         onBounce = onBounce,
         moonPhase = displayMoonPhase,
@@ -727,6 +758,7 @@ private fun FullScreenWeatherBody(
         handlePointerGestures = false,
         externalBounceTrigger = bounceTriggerCount,
         externalDragTilt = dragTilt,
+        externalSensorTilt = sensorTilt,
         particleSystem = sharedParticleSystem,
         modifier = Modifier.widthIn(max = 540.dp).fillMaxSize(),
       )
@@ -787,6 +819,17 @@ private fun FullScreenWeatherBody(
         hapticsEnabled = hapticsEnabled,
         onToggleFeelsLike = onToggleFeelsLike,
         atmosphere = cityAtmosphere,
+        sensorTiltX = sensorTilt.tiltX,
+        sensorTiltY = sensorTilt.tiltY,
+        dragTiltOffset = dragTilt,
+        onDragDelta = { dragAmount ->
+          dragTilt =
+            Offset(
+              x = (dragTilt.x + dragAmount.x * 0.45f).coerceIn(-48f, 48f),
+              y = (dragTilt.y + dragAmount.y * 0.45f).coerceIn(-36f, 36f),
+            )
+        },
+        onDragReset = { dragTilt = Offset.Zero },
         modifier = Modifier.fillMaxWidth().weight(1.12f),
       )
 

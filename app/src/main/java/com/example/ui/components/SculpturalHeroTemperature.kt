@@ -11,6 +11,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,6 +21,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,15 +35,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -67,6 +74,70 @@ import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.SkyPopTheme
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.WeatherSkin
+import kotlin.math.roundToInt
+
+/**
+ * Pure math mapping accelerometer and drag tilt into 3D perspective rotation, parallax extrusion,
+ * and dynamic key-light shifts for the sculptural hero temperature numeral.
+ */
+object HeroTemperatureTiltMath {
+  data class TiltTransform(
+    val rotationZDeg: Float,
+    val rotationYDeg: Float,
+    val rotationXDeg: Float,
+    val translationX: Float,
+    val translationY: Float,
+    val extrusionDirX: Float,
+    val extrusionDirY: Float,
+    val lightKeyX: Float,
+    val lightKeyY: Float,
+  )
+
+  fun compute(
+    sensorTiltX: Float,
+    sensorTiltY: Float,
+    dragTiltX: Float = 0f,
+    dragTiltY: Float = 0f,
+    baseKeyLightX: Float = -0.35f,
+    baseKeyLightY: Float = -0.75f,
+  ): TiltTransform {
+    val normDragX = (dragTiltX / 48f).coerceIn(-1f, 1f)
+    val normDragY = (dragTiltY / 36f).coerceIn(-1f, 1f)
+    val combinedX = (sensorTiltX + (normDragX * 0.85f)).coerceIn(-1.25f, 1.25f)
+    val combinedY = (sensorTiltY + (normDragY * 0.85f)).coerceIn(-1.25f, 1.25f)
+
+    // Tilting or dragging right (combinedX > 0) rolls the numeral slightly clockwise and turns its 3D face right
+    val rotationZDeg = (combinedX * 7.5f).coerceIn(-10f, 10f)
+    val rotationYDeg = (combinedX * 15f).coerceIn(-18f, 18f)
+    val rotationXDeg = (-combinedY * 9.5f).coerceIn(-12f, 12f)
+
+    // Physical sway matching the sun/moon drag displacement + subtle device tilt sway
+    val translationX = (sensorTiltX * 10f) + (dragTiltX * 0.82f)
+    val translationY = (sensorTiltY * 6f) + (dragTiltY * 0.82f)
+
+    // Extrusion side-walls reveal opposite to the viewer's perspective tilt + opposite the key light
+    val extrusionDirX = (-baseKeyLightX * 0.65f - combinedX * 0.88f).coerceIn(-1.45f, 1.45f)
+    val extrusionDirY = (-baseKeyLightY * 0.65f + (1f - combinedY * 0.55f) * 0.45f).coerceIn(0.25f, 1.48f)
+
+    // Quantize light shifts (~8 steps) so bevel speculars react to significant tilt/drag without per-frame bitmap churn
+    val shiftedLightX = (baseKeyLightX - combinedX * 0.48f).coerceIn(-0.95f, 0.95f)
+    val shiftedLightY = (baseKeyLightY - combinedY * 0.36f).coerceIn(-0.95f, 0.95f)
+    val quantizedLightX = (shiftedLightX * 7f).roundToInt() / 7f
+    val quantizedLightY = (shiftedLightY * 7f).roundToInt() / 7f
+
+    return TiltTransform(
+      rotationZDeg = rotationZDeg,
+      rotationYDeg = rotationYDeg,
+      rotationXDeg = rotationXDeg,
+      translationX = translationX,
+      translationY = translationY,
+      extrusionDirX = extrusionDirX,
+      extrusionDirY = extrusionDirY,
+      lightKeyX = quantizedLightX,
+      lightKeyY = quantizedLightY,
+    )
+  }
+}
 
 @Composable
 fun SculpturalHeroTemperature(
@@ -80,6 +151,11 @@ fun SculpturalHeroTemperature(
   onToggleFeelsLike: () -> Unit,
   modifier: Modifier = Modifier,
   atmosphere: AtmosphereLighting = SkyPopTheme.atmosphere,
+  sensorTiltX: Float = 0f,
+  sensorTiltY: Float = 0f,
+  dragTiltOffset: Offset = Offset.Zero,
+  onDragDelta: ((Offset) -> Unit)? = null,
+  onDragReset: (() -> Unit)? = null,
 ) {
   val colors = SkyPopTheme.colors
   val skin = colors.skin
@@ -87,6 +163,47 @@ fun SculpturalHeroTemperature(
   val view = LocalView.current
   val context = LocalContext.current
   val density = LocalDensity.current
+
+  var localDragTilt by remember { mutableStateOf(Offset.Zero) }
+  val targetDragOffset = if (onDragDelta != null) dragTiltOffset else localDragTilt
+  val smoothDragTilt by
+    animateOffsetAsState(
+      targetValue = targetDragOffset,
+      animationSpec =
+        spring(
+          dampingRatio = Spring.DampingRatioMediumBouncy,
+          stiffness = Spring.StiffnessLow,
+        ),
+      label = "hero_drag_tilt",
+    )
+
+  val smoothTiltX by
+    animateFloatAsState(
+      targetValue = sensorTiltX,
+      animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+      label = "hero_tilt_x",
+    )
+  val smoothTiltY by
+    animateFloatAsState(
+      targetValue = sensorTiltY,
+      animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+      label = "hero_tilt_y",
+    )
+
+  val tiltTransform =
+    HeroTemperatureTiltMath.compute(
+      sensorTiltX = smoothTiltX,
+      sensorTiltY = smoothTiltY,
+      dragTiltX = smoothDragTilt.x,
+      dragTiltY = smoothDragTilt.y,
+      baseKeyLightX = atmosphere.keyLightX,
+      baseKeyLightY = atmosphere.keyLightY,
+    )
+
+  // Quantize animated theme colors slightly for the CPU bevel shader key so 650ms theme cross-fades
+  // don't re-run pixel shading on every single animation frame.
+  val shaderKeyTop = (atmosphere.heroNumeralTop.toArgb() ushr 4) and 0x0FFF0FFF
+  val shaderKeyRim = (atmosphere.heroRimHighlight.toArgb() ushr 4) and 0x0FFF0FFF
 
   val skinTypeface =
     remember(context, skin) {
@@ -136,6 +253,33 @@ fun SculpturalHeroTemperature(
           .graphicsLayer {
             scaleX = pressScale
             scaleY = pressScale
+            rotationZ = tiltTransform.rotationZDeg
+            rotationY = tiltTransform.rotationYDeg
+            rotationX = tiltTransform.rotationXDeg
+            translationX = tiltTransform.translationX * density.density
+            translationY = tiltTransform.translationY * density.density
+            cameraDistance = 16f * density.density
+          }
+          .pointerInput(onDragDelta, onDragReset) {
+            detectDragGestures(
+              onDragEnd = {
+                if (onDragReset != null) onDragReset() else localDragTilt = Offset.Zero
+              },
+              onDragCancel = {
+                if (onDragReset != null) onDragReset() else localDragTilt = Offset.Zero
+              },
+              onDrag = { _, dragAmount ->
+                if (onDragDelta != null) {
+                  onDragDelta(dragAmount)
+                } else {
+                  localDragTilt =
+                    Offset(
+                      x = (localDragTilt.x + dragAmount.x * 0.45f).coerceIn(-48f, 48f),
+                      y = (localDragTilt.y + dragAmount.y * 0.45f).coerceIn(-36f, 36f),
+                    )
+                }
+              },
+            )
           }
           .clickable(
             interactionSource = interactionSource,
@@ -207,21 +351,18 @@ fun SculpturalHeroTemperature(
           remember(
             geometry,
             activeSkin,
-            atmosphere.heroNumeralTop,
-            atmosphere.heroNumeralMid,
-            atmosphere.heroNumeralBottom,
-            atmosphere.heroRimHighlight,
-            atmosphere.heroCastShadow,
-            colors.accent,
-            colors.secondaryAccent,
-            atmosphere.keyLightX,
-            atmosphere.keyLightY,
+            colors.isDark,
+            shaderKeyTop,
+            shaderKeyRim,
+            tiltTransform.lightKeyX,
+            tiltTransform.lightKeyY,
           ) {
             BeveledNumeralRenderer.shadeIntoBitmap(
               geometry = geometry,
               bitmap = shadedBitmap,
               pixelBuffer = pixelBuffer,
               skin = activeSkin,
+              isDark = colors.isDark,
               topColor = atmosphere.heroNumeralTop,
               midColor = atmosphere.heroNumeralMid,
               bottomColor = atmosphere.heroNumeralBottom,
@@ -229,8 +370,8 @@ fun SculpturalHeroTemperature(
               deepShadow = atmosphere.heroCastShadow,
               accentColor = colors.accent,
               secondaryAccent = colors.secondaryAccent,
-              keyLightX = atmosphere.keyLightX,
-              keyLightY = atmosphere.keyLightY,
+              keyLightX = tiltTransform.lightKeyX,
+              keyLightY = tiltTransform.lightKeyY,
             )
             true
           }
@@ -264,7 +405,7 @@ fun SculpturalHeroTemperature(
             remember {
               AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                 style = AndroidPaint.Style.STROKE
-                strokeJoin = AndroidPaint.Join.MITER
+                strokeJoin = AndroidPaint.Join.ROUND
               }
             }
 
@@ -276,55 +417,105 @@ fun SculpturalHeroTemperature(
           ) {
             val w = size.width
             val h = size.height
-            val shadowShiftX = -atmosphere.keyLightX * 3.2.dp.toPx()
-            val shadowShiftY = -atmosphere.keyLightY * 4.2.dp.toPx()
+            val extDirX = tiltTransform.extrusionDirX
+            val extDirY = tiltTransform.extrusionDirY
+            val maxExtrudePx = 11.dp.toPx()
 
             drawIntoCanvas { canvas ->
               val native: AndroidCanvas = canvas.nativeCanvas
 
               when (activeSkin) {
                 WeatherSkin.SUNLIT_CLAY -> {
-                  val dropColor =
-                    if (colors.isDark) atmosphere.heroCastShadow.copy(alpha = 0.55f)
-                    else atmosphere.floorShadowColor.copy(alpha = 0.34f)
-                  shadowPaint.color = dropColor.toArgb()
+                  // 1. Soft ambient ground cast shadow
+                  val castColor =
+                    if (colors.isDark) atmosphere.heroCastShadow.copy(alpha = 0.62f)
+                    else atmosphere.floorShadowColor.copy(alpha = 0.38f)
+                  shadowPaint.color = castColor.toArgb()
                   native.save()
-                  native.translate(shadowShiftX, shadowShiftY)
+                  native.translate(extDirX * maxExtrudePx * 1.38f, extDirY * maxExtrudePx * 1.48f)
                   native.drawPath(geometry.renderPath, shadowPaint)
                   native.restore()
+
+                  // 2. Contact shadow just behind the 3D block base
+                  shadowPaint.color = atmosphere.heroCastShadow.copy(alpha = if (colors.isDark) 0.78f else 0.50f).toArgb()
+                  native.save()
+                  native.translate(extDirX * maxExtrudePx * 1.08f, extDirY * maxExtrudePx * 1.12f)
+                  native.drawPath(geometry.renderPath, shadowPaint)
+                  native.restore()
+
+                  // 3. Multi-layered physical 3D block extrusion (back-to-front)
+                  val steps = 7
+                  val backExtrudeColor = lerp(atmosphere.heroNumeralBottom, atmosphere.heroCastShadow, 0.72f)
+                  val frontExtrudeColor = lerp(atmosphere.heroNumeralMid, atmosphere.heroCastShadow, 0.38f)
+                  for (step in steps downTo 1) {
+                    val t = step.toFloat() / steps.toFloat()
+                    val sliceColor = lerp(frontExtrudeColor, backExtrudeColor, t).copy(alpha = 1f)
+                    shadowPaint.color = sliceColor.toArgb()
+                    native.save()
+                    native.translate(extDirX * maxExtrudePx * t, extDirY * maxExtrudePx * t)
+                    native.drawPath(geometry.renderPath, shadowPaint)
+                    native.restore()
+                  }
                 }
 
                 WeatherSkin.MIDNIGHT_ARCADE -> {
-                  // Outer neon cyan halo bloom behind the cyber display
-                  outlinePaint.color = colors.accent.copy(alpha = 0.36f).toArgb()
-                  outlinePaint.strokeWidth = 7.dp.toPx()
+                  // Deep cyber-chassis 3D extrusion + outer neon cyan halo bloom
+                  val steps = 6
+                  for (step in steps downTo 1) {
+                    val t = step.toFloat() / steps.toFloat()
+                    val sliceColor = lerp(Color(0xFF0A1426), colors.secondaryAccent.copy(alpha = 0.75f), 1f - t)
+                    shadowPaint.color = sliceColor.toArgb()
+                    native.save()
+                    native.translate(extDirX * maxExtrudePx * 0.9f * t, extDirY * maxExtrudePx * 0.9f * t)
+                    native.drawPath(geometry.renderPath, shadowPaint)
+                    native.restore()
+                  }
+
+                  outlinePaint.color = colors.accent.copy(alpha = 0.40f).toArgb()
+                  outlinePaint.strokeWidth = 8.dp.toPx()
                   native.drawPath(geometry.renderPath, outlinePaint)
-                  outlinePaint.color = colors.accent.copy(alpha = 0.72f).toArgb()
-                  outlinePaint.strokeWidth = 2.4.dp.toPx()
+                  outlinePaint.color = colors.accent.copy(alpha = 0.82f).toArgb()
+                  outlinePaint.strokeWidth = 2.6.dp.toPx()
                   native.drawPath(geometry.renderPath, outlinePaint)
                 }
 
                 WeatherSkin.MATCHA_MIST -> {
-                  // Soft warm botanical clay drop shadow
-                  shadowPaint.color = colors.surfaceShadow.copy(alpha = 0.55f).toArgb()
+                  // Soft warm botanical clay drop shadow + glazed porcelain 3D base stack
+                  shadowPaint.color = colors.surfaceShadow.copy(alpha = 0.52f).toArgb()
                   native.save()
-                  native.translate(shadowShiftX * 1.15f, shadowShiftY * 1.15f)
+                  native.translate(extDirX * maxExtrudePx * 1.35f, extDirY * maxExtrudePx * 1.40f)
                   native.drawPath(geometry.renderPath, shadowPaint)
                   native.restore()
+
+                  val steps = 6
+                  val ceramicBaseDark = Color(0xFF0E2418)
+                  val ceramicBaseMid = Color(0xFF1F4631)
+                  for (step in steps downTo 1) {
+                    val t = step.toFloat() / steps.toFloat()
+                    shadowPaint.color = lerp(ceramicBaseMid, ceramicBaseDark, t).toArgb()
+                    native.save()
+                    native.translate(extDirX * maxExtrudePx * 0.85f * t, extDirY * maxExtrudePx * 0.85f * t)
+                    native.drawPath(geometry.renderPath, shadowPaint)
+                    native.restore()
+                  }
                 }
 
                 WeatherSkin.COBALT_STUDIO -> {
                   // Stepped isometric coral extrusion block + blueprint crosshair registration marks
-                  val stepX = 5.5.dp.toPx()
-                  val stepY = 5.5.dp.toPx()
-                  shadowPaint.color = colors.accent.copy(alpha = 0.88f).toArgb()
-                  native.save()
-                  native.translate(stepX, stepY)
-                  native.drawPath(geometry.renderPath, shadowPaint)
-                  native.restore()
+                  val stepX = (5.5.dp.toPx() + extDirX * 4.dp.toPx())
+                  val stepY = (5.5.dp.toPx() + extDirY * 4.dp.toPx())
+                  val steps = 6
+                  for (step in steps downTo 1) {
+                    val t = step.toFloat() / steps.toFloat()
+                    shadowPaint.color = lerp(colors.accent, Color(0xFF091945), (t - 0.5f).coerceAtLeast(0f)).copy(alpha = 0.94f).toArgb()
+                    native.save()
+                    native.translate(stepX * t, stepY * t)
+                    native.drawPath(geometry.renderPath, shadowPaint)
+                    native.restore()
+                  }
 
-                  outlinePaint.color = colors.secondaryAccent.copy(alpha = 0.75f).toArgb()
-                  outlinePaint.strokeWidth = 1.6.dp.toPx()
+                  outlinePaint.color = colors.secondaryAccent.copy(alpha = 0.82f).toArgb()
+                  outlinePaint.strokeWidth = 1.8.dp.toPx()
                   native.save()
                   native.translate(stepX, stepY)
                   native.drawPath(geometry.renderPath, outlinePaint)
@@ -339,6 +530,18 @@ fun SculpturalHeroTemperature(
                 native.drawBitmap(shadedBitmap, srcRect, dstRect, bitmapPaint)
                 native.restore()
               }
+
+              // Crisp top-edge rim specular highlight that catches the light as the numeral tilts
+              val rimColor =
+                when (activeSkin) {
+                  WeatherSkin.SUNLIT_CLAY -> atmosphere.heroRimHighlight.copy(alpha = if (colors.isDark) 0.55f else 0.72f)
+                  WeatherSkin.MIDNIGHT_ARCADE -> Color.White.copy(alpha = 0.65f)
+                  WeatherSkin.MATCHA_MIST -> Color(0xFFF8FDEC).copy(alpha = 0.62f)
+                  WeatherSkin.COBALT_STUDIO -> Color.White.copy(alpha = 0.70f)
+                }
+              outlinePaint.color = rimColor.toArgb()
+              outlinePaint.strokeWidth = 1.4.dp.toPx()
+              native.drawPath(geometry.renderPath, outlinePaint)
             }
 
             // Blueprint corner registration crosshairs for Cobalt Studio
@@ -427,3 +630,4 @@ fun SculpturalHeroTemperature(
     )
   }
 }
+

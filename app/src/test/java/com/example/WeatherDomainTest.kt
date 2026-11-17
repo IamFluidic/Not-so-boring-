@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.model.FeelsLikeFactor
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.UnitFormatter
 import com.example.data.model.WeatherCondition
@@ -176,5 +177,72 @@ class WeatherDomainTest {
     assertTrue("Night clear should use dark atmosphere", nightClearWaxing.colors.isDark)
     assertTrue("Night clear stars should be visible", nightClearWaxing.lighting.starVisibility > 0.9f)
     assertTrue("Fog should raise ambient diffusion and haze", dayFog.lighting.hazeDensity > 0.6f && dayFog.lighting.ambientIntensity > 0.75f)
+  }
+
+  @Test
+  fun everyColorSkin_supportsBothDayModeAndNightMode() {
+    for (skin in WeatherSkin.entries) {
+      val dayResolved =
+        AtmosphereEngine.resolve(
+          skin = skin,
+          timeOfDay = TimeOfDayPhase.DAYLIGHT,
+          condition = WeatherCondition.CLEAR,
+          appearanceMode = ThemeAppearanceMode.DAY,
+        )
+      val nightResolved =
+        AtmosphereEngine.resolve(
+          skin = skin,
+          timeOfDay = TimeOfDayPhase.NIGHT,
+          condition = WeatherCondition.CLEAR,
+          appearanceMode = ThemeAppearanceMode.NIGHT,
+        )
+
+      assertFalse("Expected $skin in DAY mode to have isDark = false", dayResolved.colors.isDark)
+      assertTrue("Expected $skin in NIGHT mode to have isDark = true", nightResolved.colors.isDark)
+      assertNotEquals(
+        "Expected $skin day and night backgrounds to differ",
+        dayResolved.colors.background,
+        nightResolved.colors.background,
+      )
+    }
+  }
+
+  @Test
+  fun cityOrderHelper_reordersCitiesToTopBottomOrAnyOrder() {
+    val cities =
+      listOf(
+        com.example.data.model.SavedCity(
+          id = "ny",
+          name = "New York",
+          region = "NY",
+          country = "US",
+          latitude = 40.7,
+          longitude = -74.0,
+        ),
+        com.example.data.model.SavedCity(
+          id = "tk",
+          name = "Tokyo",
+          region = "Kanto",
+          country = "JP",
+          latitude = 35.6,
+          longitude = 139.6,
+        ),
+        com.example.data.model.SavedCity(
+          id = "ld",
+          name = "London",
+          region = "England",
+          country = "UK",
+          latitude = 51.5,
+          longitude = -0.1,
+        ),
+      )
+
+    // Move bottom city ("ld") to the very top (index 0)
+    val movedToTop = com.example.ui.screens.CityOrderHelper.move(cities, fromIndex = 2, toIndex = 0)
+    assertEquals(listOf("ld", "ny", "tk"), movedToTop.map { it.id })
+
+    // Move top city ("ld") to the bottom (index 2)
+    val movedToBottom = com.example.ui.screens.CityOrderHelper.move(movedToTop, fromIndex = 0, toIndex = 2)
+    assertEquals(listOf("ny", "tk", "ld"), movedToBottom.map { it.id })
   }
 }

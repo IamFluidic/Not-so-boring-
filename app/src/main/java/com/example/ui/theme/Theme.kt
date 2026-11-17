@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.WeatherCondition
 
@@ -55,6 +56,7 @@ object SkyPopTheme {
 @Composable
 fun SkyPopTheme(
   skin: WeatherSkin = WeatherSkin.SUNLIT_CLAY,
+  appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
   isNightAtmosphere: Boolean = false,
   timeOfDayPhase: TimeOfDayPhase? = null,
   condition: WeatherCondition = WeatherCondition.PARTLY_CLOUDY,
@@ -71,6 +73,7 @@ fun SkyPopTheme(
       condition = condition,
       cloudCoverPct = cloudCoverPct,
       isWaxingMoon = isWaxingMoon,
+      appearanceMode = appearanceMode,
     )
 
   val colorSpec = tween<Color>(durationMillis = 650, easing = FastOutSlowInEasing)

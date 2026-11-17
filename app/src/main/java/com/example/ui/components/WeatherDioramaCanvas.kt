@@ -115,6 +115,7 @@ fun WeatherDioramaCanvas(
   hapticsEnabled: Boolean,
   onBounce: () -> Unit,
   modifier: Modifier = Modifier,
+  cloudCoverPct: Int = 40,
   moonPhase: MoonPhaseInfo = MoonPhaseCalculator.calculateNow(),
   atmosphere: AtmosphereLighting = SkyPopTheme.atmosphere,
   isStageActive: Boolean = true,
@@ -123,6 +124,7 @@ fun WeatherDioramaCanvas(
   handlePointerGestures: Boolean = true,
   externalBounceTrigger: Int = 0,
   externalDragTilt: Offset = Offset.Zero,
+  externalSensorTilt: AccelerometerTiltState? = null,
   particleSystem: DioramaParticleSimulation = remember { DioramaParticleSimulation() },
 ) {
   val colors = SkyPopTheme.colors
@@ -144,7 +146,8 @@ fun WeatherDioramaCanvas(
   }
 
   val isActivelyRunning = isStageActive && isLifecycleStarted && !isOccludedByModal
-  val sensorTilt = rememberAccelerometerTiltState(enabled = isActivelyRunning)
+  val sensorTilt =
+    externalSensorTilt ?: rememberAccelerometerTiltState(enabled = isActivelyRunning)
   val drawScratch = remember { DioramaDrawScratch() }
 
   var rawTilt by remember { mutableStateOf(Offset.Zero) }
@@ -236,13 +239,8 @@ fun WeatherDioramaCanvas(
 
   LaunchedEffect(isActivelyRunning, condition, windSpeedKmh) {
     if (!isActivelyRunning) return@LaunchedEffect
-    val isCalmSky =
-      condition == WeatherCondition.CLEAR ||
-        condition == WeatherCondition.PARTLY_CLOUDY ||
-        condition == WeatherCondition.OVERCAST ||
-        condition == WeatherCondition.FOG
-    // Calm floating motes run cleanly at ~30fps (~33ms); active rain/snow steps at ~60fps (~16ms)
-    val minStepNanos = if (isCalmSky) 33_000_000L else 15_500_000L
+    // Step all weather particles at a smooth ~60fps (~15.5ms) cadence
+    val minStepNanos = 15_500_000L
     var lastStepNanos = 0L
     while (isActive) {
       withFrameNanos { frameNanos ->
@@ -371,6 +369,7 @@ fun WeatherDioramaCanvas(
           condition = scene.condition,
           isDay = scene.isDay,
           skin = scene.skin,
+          cloudCoverPct = cloudCoverPct,
           moonPhase = moonPhase,
           atmosphere = atmosphere,
           colors = colors,
@@ -399,6 +398,7 @@ private fun DrawScope.drawDioramaScene(
   condition: WeatherCondition,
   isDay: Boolean,
   skin: WeatherSkin,
+  cloudCoverPct: Int,
   moonPhase: MoonPhaseInfo,
   atmosphere: AtmosphereLighting,
   colors: com.example.ui.theme.SkyPopColors,
@@ -501,6 +501,26 @@ private fun DrawScope.drawDioramaScene(
               accent = colors.accent,
               secondaryAccent = colors.secondaryAccent,
             )
+            if (cloudCoverPct >= 15) {
+              val wispScale = baseRadius * (0.48f + (cloudCoverPct.coerceAtMost(60) / 100f) * 0.28f)
+              val driftX = sin(driftPhase) * 7f
+              drawLowerSculptedCloud(
+                center = Offset(cx + baseRadius * 0.34f + driftX + tiltFront.x, cy + baseRadius * 0.30f + tiltFront.y),
+                scale = wispScale,
+                cloudHighlight = cloudHi,
+                cloudColor = cloudMain.copy(alpha = 0.88f),
+                cloudShadow = cloudDeep,
+                rimColor = rimLight,
+                rimAlpha = rimAlpha * 0.85f,
+                floorShadowColor = Color.Transparent,
+                lightX = lightX,
+                lightY = lightY,
+                specularStrength = atmosphere.specularStrength,
+                skin = skin,
+                accent = colors.accent,
+                secondaryAccent = colors.secondaryAccent,
+              )
+            }
           } else {
             drawStarfield(
               phase = driftPhase,
@@ -529,10 +549,31 @@ private fun DrawScope.drawDioramaScene(
               sphereClip = scratch.moonSphereClip,
               litPath = scratch.moonLitPath,
             )
+            if (cloudCoverPct >= 15) {
+              val wispScale = baseRadius * (0.46f + (cloudCoverPct.coerceAtMost(60) / 100f) * 0.25f)
+              val driftX = sin(driftPhase) * 6f
+              drawLowerSculptedCloud(
+                center = Offset(cx + baseRadius * 0.32f + driftX + tiltFront.x, cy + baseRadius * 0.28f + tiltFront.y),
+                scale = wispScale,
+                cloudHighlight = cloudHi,
+                cloudColor = cloudMain.copy(alpha = 0.86f),
+                cloudShadow = cloudDeep,
+                rimColor = rimLight,
+                rimAlpha = rimAlpha * 0.85f,
+                floorShadowColor = Color.Transparent,
+                lightX = lightX,
+                lightY = lightY,
+                specularStrength = atmosphere.specularStrength,
+                skin = skin,
+                accent = colors.accent,
+                secondaryAccent = colors.secondaryAccent,
+              )
+            }
           }
         }
 
         WeatherCondition.PARTLY_CLOUDY -> {
+          val driftBackX = cos(driftPhase * 0.85f) * 8f
           if (isDay) {
             val sunCenter =
               Offset(
@@ -586,6 +627,25 @@ private fun DrawScope.drawDioramaScene(
             )
           }
 
+          if (cloudCoverPct >= 45) {
+            drawLowerSculptedCloud(
+              center = Offset(cx - baseRadius * 0.34f + driftBackX + tiltMid.x, cy + baseRadius * 0.04f + tiltMid.y),
+              scale = baseRadius * 0.68f,
+              cloudHighlight = cloudHi,
+              cloudColor = cloudMain.copy(alpha = 0.90f),
+              cloudShadow = cloudDeep,
+              rimColor = rimLight,
+              rimAlpha = rimAlpha * 0.80f,
+              floorShadowColor = Color.Transparent,
+              lightX = lightX,
+              lightY = lightY,
+              specularStrength = atmosphere.specularStrength,
+              skin = skin,
+              accent = colors.accent,
+              secondaryAccent = colors.secondaryAccent,
+            )
+          }
+
           val driftX = sin(driftPhase) * 6f
           drawLowerSculptedCloud(
             center = Offset(cx + driftX + tiltFront.x, cy + baseRadius * 0.26f + tiltFront.y),
@@ -619,7 +679,27 @@ private fun DrawScope.drawDioramaScene(
         }
 
         WeatherCondition.OVERCAST -> {
-          if (!isDay) {
+          if (isDay) {
+            // Diffused daytime sun peeking softly from behind the upper overcast cloud bank
+            val diffusedSunCenter = Offset(cx - baseRadius * 0.22f + tiltBack.x, cy - baseRadius * 0.32f + tiltBack.y)
+            val diffusedSunRad = baseRadius * 0.64f * pulse
+            drawPartlyCloudySunOrb(
+              sunCenter = diffusedSunCenter,
+              sunRad = diffusedSunRad,
+              rayRotation = driftPhase * (180f / PI.toFloat()) * 0.12f,
+              sunCore = sunCore.copy(alpha = 0.85f),
+              sunMid = sunMid.copy(alpha = 0.80f),
+              sunEdge = sunEdge.copy(alpha = 0.75f),
+              cloudDeep = cloudDeep,
+              lightX = lightX,
+              lightY = lightY,
+              skin = skin,
+              accent = colors.accent,
+              secondaryAccent = colors.secondaryAccent,
+              surfaceBg = colors.background,
+              dashEffect = scratch.sunOrbitDashEffect,
+            )
+          } else {
             drawStarfield(
               phase = driftPhase,
               tilt = tiltBack,

@@ -21,6 +21,7 @@ import com.example.ui.components.BeveledNumeralRenderer
 import com.example.ui.components.DioramaParticleSimulation
 import com.example.ui.components.DioramaStageGeometry
 import com.example.ui.components.GlassmorphicSpec
+import com.example.ui.components.HeroTemperatureTiltMath
 import com.example.ui.theme.WeatherSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -134,6 +135,13 @@ class ExampleRobolectricTest {
     // Landscape ROTATION_90 remaps sensor Y into screen X
     val landscapeTilt = AccelerometerTiltMath.mapSample(rawX = 7.0f, rawY = 5.0f, rawZ = 4.8f, displayRotation = Surface.ROTATION_90)
     assertTrue("Expected positive tiltX for landscape tilt, got ${landscapeTilt.tiltX}", landscapeTilt.tiltX > 0.4f)
+
+    // Hero temperature numeral tilts and shifts 3D extrusion opposite to device roll
+    val heroTiltRight = HeroTemperatureTiltMath.compute(sensorTiltX = 0.65f, sensorTiltY = 0.2f)
+    val heroTiltLeft = HeroTemperatureTiltMath.compute(sensorTiltX = -0.65f, sensorTiltY = -0.2f)
+    assertTrue("Expected positive rotationZ and rotationY on right tilt", heroTiltRight.rotationZDeg > 3f && heroTiltRight.rotationYDeg > 6f)
+    assertTrue("Expected negative rotationZ and rotationY on left tilt", heroTiltLeft.rotationZDeg < -3f && heroTiltLeft.rotationYDeg < -6f)
+    assertTrue("Expected extrusion direction X to shift between left and right tilt", heroTiltRight.extrusionDirX < heroTiltLeft.extrusionDirX)
   }
 
   @Test

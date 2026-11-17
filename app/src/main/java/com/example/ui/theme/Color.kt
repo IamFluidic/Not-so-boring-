@@ -181,10 +181,92 @@ val StudioNightColors =
     isDark = true,
   )
 
+val ArcadeDayColors =
+  SkyPopColors(
+    skin = WeatherSkin.MIDNIGHT_ARCADE,
+    background = Color(0xFFEAF3FC),
+    backgroundDeep = Color(0xFFD5E5F6),
+    surface = Color(0xFFF7FBFF),
+    surfaceElevated = Color(0xFFFFFFFF),
+    surfaceHighlight = Color(0xFFFFFFFF),
+    surfaceBorder = Color(0xFFBBD3EC),
+    surfaceShadow = Color(0xFFA9C3DF),
+    textPrimary = Color(0xFF0B1728),
+    textSecondary = Color(0xFF344B68),
+    textMuted = Color(0xFF607999),
+    accent = Color(0xFF0284C7),
+    onAccent = Color(0xFFFFFFFF),
+    secondaryAccent = Color(0xFFF97316),
+    sunGold = Color(0xFFF59E0B),
+    rainBlue = Color(0xFF0284C7),
+    mintGood = Color(0xFF10B981),
+    amberWarn = Color(0xFFD97706),
+    coralAlert = Color(0xFFE11D48),
+    sculptCloud = Color(0xFF283A52),
+    sculptCloudShadow = Color(0xFF152233),
+    sculptSun = Color(0xFFF97316),
+    isDark = false,
+  )
+
+val MatchaNightColors =
+  SkyPopColors(
+    skin = WeatherSkin.MATCHA_MIST,
+    background = Color(0xFF131E18),
+    backgroundDeep = Color(0xFF0B130F),
+    surface = Color(0xFF1C2B22),
+    surfaceElevated = Color(0xFF24372C),
+    surfaceHighlight = Color(0xFF324B3D),
+    surfaceBorder = Color(0xFF2E4538),
+    surfaceShadow = Color(0xFF070C09),
+    textPrimary = Color(0xFFEEF6F0),
+    textSecondary = Color(0xFFB2C7B9),
+    textMuted = Color(0xFF799483),
+    accent = Color(0xFF4ADE80),
+    onAccent = Color(0xFF092012),
+    secondaryAccent = Color(0xFFFACC15),
+    sunGold = Color(0xFFFBBF24),
+    rainBlue = Color(0xFF38BDF8),
+    mintGood = Color(0xFF4ADE80),
+    amberWarn = Color(0xFFF59E0B),
+    coralAlert = Color(0xFFFB7185),
+    sculptCloud = Color(0xFF293F33),
+    sculptCloudShadow = Color(0xFF14221A),
+    sculptSun = Color(0xFFFACC15),
+    isDark = true,
+  )
+
+val CobaltDayColors =
+  SkyPopColors(
+    skin = WeatherSkin.COBALT_STUDIO,
+    background = Color(0xFFEEF4FC),
+    backgroundDeep = Color(0xFFDCE6F7),
+    surface = Color(0xFFF9FBFF),
+    surfaceElevated = Color(0xFFFFFFFF),
+    surfaceHighlight = Color(0xFFFFFFFF),
+    surfaceBorder = Color(0xFFC2D4F0),
+    surfaceShadow = Color(0xFFADC2E3),
+    textPrimary = Color(0xFF0E224D),
+    textSecondary = Color(0xFF385285),
+    textMuted = Color(0xFF6680B3),
+    accent = Color(0xFFFF5733),
+    onAccent = Color(0xFFFFFFFF),
+    secondaryAccent = Color(0xFF2563EB),
+    sunGold = Color(0xFFF59E0B),
+    rainBlue = Color(0xFF2563EB),
+    mintGood = Color(0xFF16A34A),
+    amberWarn = Color(0xFFD97706),
+    coralAlert = Color(0xFFE11D48),
+    sculptCloud = Color(0xFF253F73),
+    sculptCloudShadow = Color(0xFF142547),
+    sculptSun = Color(0xFFFF5733),
+    isDark = false,
+  )
+
 fun WeatherSkin.toPalette(isNightAtmosphere: Boolean = false): SkyPopColors =
   when (this) {
     WeatherSkin.SUNLIT_CLAY -> if (isNightAtmosphere) StudioNightColors else SunlitClayColors
-    WeatherSkin.MIDNIGHT_ARCADE -> MidnightArcadeColors
-    WeatherSkin.MATCHA_MIST -> MatchaMistColors
-    WeatherSkin.COBALT_STUDIO -> CobaltStudioColors
+    WeatherSkin.MIDNIGHT_ARCADE -> if (isNightAtmosphere) MidnightArcadeColors else ArcadeDayColors
+    WeatherSkin.MATCHA_MIST -> if (isNightAtmosphere) MatchaNightColors else MatchaMistColors
+    WeatherSkin.COBALT_STUDIO -> if (isNightAtmosphere) CobaltStudioColors else CobaltDayColors
   }
+

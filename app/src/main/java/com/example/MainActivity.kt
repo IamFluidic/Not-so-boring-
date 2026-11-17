@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
       SkyPopTheme(
         skin = uiState.preferences.skin,
+        appearanceMode = uiState.preferences.appearanceMode,
         isNightAtmosphere = isNightAtmosphere,
         timeOfDayPhase =
           activeHourly?.timeOfDayPhase ?: activeWeather?.timeOfDayPhase ?: TimeOfDayPhase.DAYLIGHT,

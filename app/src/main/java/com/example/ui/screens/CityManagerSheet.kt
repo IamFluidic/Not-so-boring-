@@ -4,8 +4,11 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +21,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,19 +43,47 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.example.data.model.CityLoadState
 import com.example.data.model.SavedCity
 import com.example.data.model.UnitFormatter
 import com.example.ui.components.TactileCard
 import com.example.ui.theme.SkyPopTheme
+
+/**
+ * Pure list-reorder helper for moving a city card to any position in the saved places list.
+ */
+object CityOrderHelper {
+  fun move(list: List<SavedCity>, fromIndex: Int, toIndex: Int): List<SavedCity> {
+    if (fromIndex == toIndex || fromIndex !in list.indices || toIndex !in list.indices) {
+      return list
+    }
+    val mutable = list.toMutableList()
+    val item = mutable.removeAt(fromIndex)
+    mutable.add(toIndex, item)
+    return mutable
+  }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,12 +103,30 @@ fun CityManagerSheet(
   onSelectCity: (String) -> Unit,
   onAddCity: (SavedCity) -> Unit,
   onRemoveCity: (String) -> Unit,
+  onReorderCities: (List<SavedCity>) -> Unit = {},
   onUseGpsLocation: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val colors = SkyPopTheme.colors
   val context = LocalContext.current
+  val haptic = LocalHapticFeedback.current
+  val density = LocalDensity.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val lazyListState = rememberLazyListState()
+
+  var orderedCities by remember { mutableStateOf(cities) }
+  var draggedCityId by remember { mutableStateOf<String?>(null) }
+  var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+  LaunchedEffect(cities) {
+    if (draggedCityId == null) {
+      orderedCities = cities
+    }
+  }
+
+  val currentOrderedCities by rememberUpdatedState(orderedCities)
+  val currentOnReorderCities by rememberUpdatedState(onReorderCities)
+  val defaultStepPx = with(density) { 82.dp.toPx() }
 
   val locationPermissionLauncher =
     rememberLauncherForActivityResult(
@@ -114,7 +166,7 @@ fun CityManagerSheet(
             color = colors.textMuted,
           )
           Text(
-            text = "Switch or add cities",
+            text = "Switch, add or reorder cities",
             style = MaterialTheme.typography.headlineMedium,
             color = colors.textPrimary,
           )
@@ -230,9 +282,21 @@ fun CityManagerSheet(
         )
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      if (searchQuery.trim().length < 2 && orderedCities.size > 1) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+          text = "Drag the handle (≡) to reorder cities",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.textMuted,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+      } else {
+        Spacer(modifier = Modifier.height(16.dp))
+      }
 
       LazyColumn(
+        state = lazyListState,
+        userScrollEnabled = draggedCityId == null,
         modifier = Modifier.fillMaxWidth().height(340.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
@@ -315,30 +379,154 @@ fun CityManagerSheet(
             }
           }
         } else {
-          items(cities, key = { it.id }) { city ->
+          itemsIndexed(orderedCities, key = { _, city -> city.id }) { index, city ->
             val isActive = city.id == activeCityId
+            val isDragging = draggedCityId == city.id
+            val dragScale by
+              animateFloatAsState(
+                targetValue = if (isDragging) 1.03f else 1f,
+                animationSpec =
+                  spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                  ),
+                label = "city_drag_scale",
+              )
             val weather = (weatherByCity[city.id] as? CityLoadState.Success)?.data
+            val itemModifier =
+              if (isDragging) {
+                Modifier.zIndex(10f).graphicsLayer {
+                  translationY = dragOffsetY
+                  scaleX = dragScale
+                  scaleY = dragScale
+                }
+              } else {
+                Modifier.animateItem()
+              }
+
             TactileCard(
               cornerRadius = 20.dp,
-              containerColor = if (isActive) colors.surfaceElevated else colors.surface,
-              borderColor = if (isActive) colors.accent else colors.surfaceBorder,
+              containerColor =
+                if (isDragging || isActive) colors.surfaceElevated else colors.surface,
+              borderColor =
+                if (isDragging || isActive) colors.accent else colors.surfaceBorder,
               hapticsEnabled = hapticsEnabled,
               onClick = {
-                onSelectCity(city.id)
-                onDismiss()
+                if (draggedCityId == null) {
+                  onSelectCity(city.id)
+                  onDismiss()
+                }
               },
-              modifier = Modifier.fillMaxWidth().testTag("saved_city_${city.id}"),
+              modifier =
+                itemModifier
+                  .fillMaxWidth()
+                  .testTag("saved_city_${city.id}"),
             ) {
               Row(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
+                if (orderedCities.size > 1) {
+                  Box(
+                    modifier =
+                      Modifier.size(36.dp)
+                        .padding(end = 8.dp)
+                        .testTag("drag_handle_${city.id}")
+                        .pointerInput(city.id) {
+                          detectDragGestures(
+                            onDragStart = {
+                              draggedCityId = city.id
+                              dragOffsetY = 0f
+                              if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                              }
+                            },
+                            onDragEnd = {
+                              val finalOrder = currentOrderedCities
+                              draggedCityId = null
+                              dragOffsetY = 0f
+                              currentOnReorderCities(finalOrder)
+                            },
+                            onDragCancel = {
+                              val finalOrder = currentOrderedCities
+                              draggedCityId = null
+                              dragOffsetY = 0f
+                              currentOnReorderCities(finalOrder)
+                            },
+                            onDrag = { change, dragAmount ->
+                              change.consume()
+                              dragOffsetY += dragAmount.y
+                              val currentList = currentOrderedCities
+                              val currentIndex =
+                                currentList.indexOfFirst { it.id == city.id }
+                              if (currentIndex >= 0) {
+                                val visibleInfo =
+                                  lazyListState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    it.key == city.id
+                                  }
+                                val itemStepPx =
+                                  (visibleInfo?.size?.toFloat()?.plus(with(density) { 10.dp.toPx() }))
+                                    ?: defaultStepPx
+                                val threshold = itemStepPx * 0.55f
+                                if (dragOffsetY > threshold && currentIndex < currentList.lastIndex) {
+                                  orderedCities =
+                                    CityOrderHelper.move(
+                                      currentList,
+                                      currentIndex,
+                                      currentIndex + 1,
+                                    )
+                                  dragOffsetY -= itemStepPx
+                                  if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                  }
+                                } else if (dragOffsetY < -threshold && currentIndex > 0) {
+                                  orderedCities =
+                                    CityOrderHelper.move(
+                                      currentList,
+                                      currentIndex,
+                                      currentIndex - 1,
+                                    )
+                                  dragOffsetY += itemStepPx
+                                  if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                  }
+                                }
+                              }
+                            },
+                          )
+                        },
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.DragHandle,
+                      contentDescription = "Drag to reorder ${city.name}",
+                      tint = if (isDragging) colors.accent else colors.textMuted,
+                      modifier = Modifier.size(22.dp),
+                    )
+                  }
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
+                    if (index == 0 && orderedCities.size > 1) {
+                      Box(
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(colors.accent.copy(alpha = 0.15f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                      ) {
+                        Text(
+                          text = "FIRST",
+                          style = MaterialTheme.typography.labelSmall,
+                          fontWeight = FontWeight.Bold,
+                          color = colors.accent,
+                        )
+                      }
+                    }
                     if (city.isCurrentLocation) {
                       Icon(
                         imageVector = Icons.Rounded.MyLocation,
@@ -383,7 +571,7 @@ fun CityManagerSheet(
                       color = colors.textPrimary,
                     )
                   }
-                  if (cities.size > 1) {
+                  if (orderedCities.size > 1) {
                     IconButton(
                       onClick = { onRemoveCity(city.id) },
                       modifier = Modifier.testTag("remove_city_${city.id}"),
@@ -404,3 +592,4 @@ fun CityManagerSheet(
     }
   }
 }
+

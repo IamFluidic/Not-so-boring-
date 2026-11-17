@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.SavedCity
+import com.example.data.model.ThemeAppearanceMode
 import com.example.data.model.WeatherPreferences
 import com.example.data.network.OpenMeteoNetwork
 import com.example.ui.theme.WeatherSkin
@@ -24,6 +25,7 @@ class UserPreferencesRepository(private val context: Context) {
     val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
     val USE_MPH = booleanPreferencesKey("use_mph")
     val SKIN_ID = stringPreferencesKey("skin_id")
+    val APPEARANCE_MODE_ID = stringPreferencesKey("appearance_mode_id")
     val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
     val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
     val SAVED_CITIES_JSON = stringPreferencesKey("saved_cities_json")
@@ -40,6 +42,7 @@ class UserPreferencesRepository(private val context: Context) {
         useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: false,
         useMph = prefs[Keys.USE_MPH] ?: false,
         skin = WeatherSkin.fromId(prefs[Keys.SKIN_ID]),
+        appearanceMode = ThemeAppearanceMode.fromId(prefs[Keys.APPEARANCE_MODE_ID]),
         hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
         soundEffectsEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
       )
@@ -72,6 +75,10 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setSkin(skin: WeatherSkin) {
     context.skyPopDataStore.edit { it[Keys.SKIN_ID] = skin.id }
+  }
+
+  suspend fun setAppearanceMode(mode: ThemeAppearanceMode) {
+    context.skyPopDataStore.edit { it[Keys.APPEARANCE_MODE_ID] = mode.id }
   }
 
   suspend fun setHapticsEnabled(enabled: Boolean) {

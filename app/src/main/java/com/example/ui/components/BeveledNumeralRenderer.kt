@@ -156,18 +156,31 @@ internal object BeveledNumeralRenderer {
 
     val bevelFraction =
       when (profile) {
-        BevelProfile.CHISELED_PRISM -> 0.56f
-        BevelProfile.STEPPED_NEON -> 0.44f
-        BevelProfile.SOFT_CERAMIC_DOME -> 0.84f
+        BevelProfile.CHISELED_PRISM -> 0.68f
+        BevelProfile.STEPPED_NEON -> 0.52f
+        BevelProfile.SOFT_CERAMIC_DOME -> 0.90f
       }
-    val bevelRadius = (maxDist * bevelFraction).coerceIn(4f, 36f)
+    val bevelRadius = (maxDist * bevelFraction).coerceIn(5f, 42f)
     val heightMap = FloatArray(total)
     for (i in 0 until total) {
       val t = (dist[i] / bevelRadius).coerceIn(0f, 1f)
       heightMap[i] =
         when (profile) {
-          BevelProfile.CHISELED_PRISM -> t
-          BevelProfile.STEPPED_NEON -> if (t <= 0f) 0f else if (t < 0.38f) t / 0.38f * 0.5f else 1f
+          BevelProfile.CHISELED_PRISM -> {
+            // Double-tiered chiseled prism: steep outer chamfer + sculpted inner crown
+            when {
+              t <= 0f -> 0f
+              t < 0.45f -> (t / 0.45f) * 0.62f
+              else -> 0.62f + ((t - 0.45f) / 0.55f) * 0.38f
+            }
+          }
+          BevelProfile.STEPPED_NEON ->
+            when {
+              t <= 0f -> 0f
+              t < 0.32f -> (t / 0.32f) * 0.48f
+              t < 0.58f -> 0.48f + ((t - 0.32f) / 0.26f) * 0.28f
+              else -> 1f
+            }
           BevelProfile.SOFT_CERAMIC_DOME -> sin((t * PI * 0.5)).toFloat()
         }
     }
@@ -178,9 +191,9 @@ internal object BeveledNumeralRenderer {
     val visible = BooleanArray(total)
     val slopeScale =
       when (profile) {
-        BevelProfile.CHISELED_PRISM -> 1.55f
-        BevelProfile.STEPPED_NEON -> 1.35f
-        BevelProfile.SOFT_CERAMIC_DOME -> 1.28f
+        BevelProfile.CHISELED_PRISM -> 1.88f
+        BevelProfile.STEPPED_NEON -> 1.55f
+        BevelProfile.SOFT_CERAMIC_DOME -> 1.48f
       }
 
     for (y in 0 until fieldH) {
@@ -264,6 +277,7 @@ internal object BeveledNumeralRenderer {
     bitmap: Bitmap,
     pixelBuffer: IntArray,
     skin: WeatherSkin = WeatherSkin.SUNLIT_CLAY,
+    isDark: Boolean = skin.isDark,
     topColor: Color,
     midColor: Color,
     bottomColor: Color,
@@ -280,11 +294,20 @@ internal object BeveledNumeralRenderer {
     val total = w * h
     if (pixelBuffer.size < total) return
 
-    val rawZ = 0.82f
+    val rawZ = 0.78f
     val lInv = 1f / sqrt(keyLightX * keyLightX + keyLightY * keyLightY + rawZ * rawZ)
     val lx = keyLightX * lInv
     val ly = keyLightY * lInv
     val lz = rawZ * lInv
+
+    // Halfway vector H = normalize(L + V) with V = (0, 0, 1) for Blinn-Phong specular gleam
+    val hxRaw = lx
+    val hyRaw = ly
+    val hzRaw = lz + 1f
+    val hInv = 1f / sqrt(hxRaw * hxRaw + hyRaw * hyRaw + hzRaw * hzRaw)
+    val hx = hxRaw * hInv
+    val hy = hyRaw * hInv
+    val hz = hzRaw * hInv
 
     val rimOpaque = rimHighlight.copy(alpha = 1f)
     val shadowOpaque = deepShadow.copy(alpha = 1f)
@@ -300,11 +323,14 @@ internal object BeveledNumeralRenderer {
             if (yFrac < 0.5f) lerp(topColor, midColor, yFrac * 2f)
             else lerp(midColor, bottomColor, (yFrac - 0.5f) * 2f)
           WeatherSkin.MIDNIGHT_ARCADE ->
-            lerp(Color(0xFF0E1729), Color(0xFF1A2B45), yFrac)
+            if (isDark) lerp(Color(0xFF0E1729), Color(0xFF1A2B45), yFrac)
+            else lerp(Color(0xFF132642), Color(0xFF1E3960), yFrac)
           WeatherSkin.MATCHA_MIST ->
-            lerp(Color(0xFF2D5E44), Color(0xFF173526), yFrac)
+            if (isDark) lerp(Color(0xFF1E4431), Color(0xFF0E251A), yFrac)
+            else lerp(Color(0xFF2D5E44), Color(0xFF173526), yFrac)
           WeatherSkin.COBALT_STUDIO ->
-            lerp(Color(0xFF1B3F8B), Color(0xFF0F255A), yFrac)
+            if (isDark) lerp(Color(0xFF1B3F8B), Color(0xFF0F255A), yFrac)
+            else lerp(Color(0xFF183A82), Color(0xFF0D2354), yFrac)
         }
 
       val rowStart = y * w
@@ -319,75 +345,89 @@ internal object BeveledNumeralRenderer {
         val normY = geometry.ny[idx]
         val normZ = geometry.nz[idx]
         val hVal = geometry.heightMap[idx]
+        val ndotl = normX * lx + normY * ly + normZ * lz
+        val ndoth = (normX * hx + normY * hy + normZ * hz).coerceAtLeast(0f)
+        val spec2 = ndoth * ndoth
+        val spec4 = spec2 * spec2
+        val spec16 = spec4 * spec4
+        val fresnelEdge = (1f - normZ).coerceIn(0f, 1f)
 
         val litColor: Color =
           when (skin) {
             WeatherSkin.SUNLIT_CLAY -> {
-              val ndotl = normX * lx + normY * ly + normZ * lz
               val bevelDelta = ndotl - lz
-              val zenithFill = -normY * 0.25f
+              val zenithFill = -normY * 0.28f
               val slopePresence = abs(normX) + abs(normY)
-              val aoDarken = if (slopePresence > 0.05f) (1f - hVal) * 0.13f else 0f
+              val aoDarken = if (slopePresence > 0.04f) (1f - hVal) * 0.19f else 0f
+              val innerRidgeBoost =
+                if (hVal in 0.52f..0.72f) (1f - abs(hVal - 0.62f) / 0.10f) * 0.16f else 0f
 
-              val rawShade = bevelDelta * 1.24f + zenithFill - aoDarken
-              val shaded =
+              val rawShade = bevelDelta * 1.45f + zenithFill + innerRidgeBoost - aoDarken
+              val baseShaded =
                 if (rawShade >= 0f) {
-                  lerp(basePlateau, rimOpaque, (rawShade * 0.84f).coerceIn(0f, 0.90f))
+                  lerp(basePlateau, rimOpaque, (rawShade * 0.90f).coerceIn(0f, 0.94f))
                 } else {
-                  lerp(basePlateau, shadowOpaque, (-rawShade * 0.96f).coerceIn(0f, 0.94f))
+                  lerp(basePlateau, shadowOpaque, (-rawShade * 1.05f).coerceIn(0f, 0.95f))
                 }
+              val specBoost = (spec16 * 0.38f + fresnelEdge * (ndotl.coerceAtLeast(0f)) * 0.28f).coerceIn(0f, 0.52f)
+              val withSpecular = lerp(baseShaded, lerp(rimOpaque, Color.White, 0.42f), specBoost)
               val hash = ((x * 73856093) xor (y * 19349663)) and 0xFF
               val grain = (hash / 255f - 0.5f) * 0.022f
               Color(
-                red = (shaded.red + grain).coerceIn(0f, 1f),
-                green = (shaded.green + grain).coerceIn(0f, 1f),
-                blue = (shaded.blue + grain).coerceIn(0f, 1f),
+                red = (withSpecular.red + grain).coerceIn(0f, 1f),
+                green = (withSpecular.green + grain).coerceIn(0f, 1f),
+                blue = (withSpecular.blue + grain).coerceIn(0f, 1f),
                 alpha = 1f,
               )
             }
 
             WeatherSkin.MIDNIGHT_ARCADE -> {
-              // Glowing electric-cyan neon bevel frame + crisp horizontal arcade scanlines
+              // Glowing electric-cyan neon bevel frame + crisp horizontal arcade scanlines + inner step
               val isScanline = (y % 4) == 0
               val faceBase =
-                if (isScanline) lerp(basePlateau, accentOpaque, 0.10f) else basePlateau
-              when {
-                hVal < 0.22f -> lerp(accentOpaque, Color.White, 0.45f)
-                hVal < 0.58f -> lerp(accentOpaque, faceBase, ((hVal - 0.22f) / 0.36f).coerceIn(0f, 1f))
-                else -> {
-                  val sheen = ((-normX * 0.3f - normY * 0.6f) * 0.35f).coerceIn(0f, 0.35f)
-                  lerp(faceBase, secondaryOpaque, sheen)
+                if (isScanline) lerp(basePlateau, accentOpaque, 0.12f) else basePlateau
+              val stepped =
+                when {
+                  hVal < 0.20f -> lerp(accentOpaque, Color.White, 0.58f)
+                  hVal < 0.48f -> lerp(accentOpaque, secondaryOpaque, ((hVal - 0.20f) / 0.28f).coerceIn(0f, 1f))
+                  hVal < 0.72f -> lerp(secondaryOpaque, faceBase, ((hVal - 0.48f) / 0.24f).coerceIn(0f, 1f))
+                  else -> {
+                    val sheen = ((-normX * lx - normY * ly).coerceAtLeast(0f) * 0.42f + spec16 * 0.35f).coerceIn(0f, 0.55f)
+                    lerp(faceBase, secondaryOpaque, sheen)
+                  }
                 }
-              }
+              lerp(stepped, Color.White, (spec16 * 0.30f).coerceIn(0f, 0.35f))
             }
 
             WeatherSkin.MATCHA_MIST -> {
               // Glossy pillowy botanical ceramic dome with warm yuzu-cream specular curve
-              val ndotl = (normX * lx + normY * ly + normZ * lz).coerceIn(-1f, 1f)
-              val specular = ((ndotl - 0.72f) * 2.6f).coerceIn(0f, 0.75f)
-              val domeLight = (ndotl * 0.5f + 0.5f).coerceIn(0f, 1f)
+              val specular = ((ndotl - 0.66f) * 2.8f).coerceIn(0f, 0.82f) + spec16 * 0.35f
+              val domeLight = (ndotl * 0.55f + 0.48f).coerceIn(0f, 1f)
+              val rimGlow = (fresnelEdge * 0.35f).coerceIn(0f, 0.28f)
               val body =
                 lerp(
-                  Color(0xFF10281B),
-                  lerp(basePlateau, Color(0xFF84B899), 0.35f),
+                  Color(0xFF0D2317),
+                  lerp(basePlateau, Color(0xFF8CC2A2), 0.42f + rimGlow),
                   domeLight,
                 )
-              lerp(body, Color(0xFFF6FBE8), specular * 0.82f)
+              lerp(body, Color(0xFFF8FDEC), (specular * 0.86f).coerceIn(0f, 0.92f))
             }
 
             WeatherSkin.COBALT_STUDIO -> {
               // Architectural blueprint grid face + crisp technical chalk-blue bevel line
               val isGridLine = (x % 14 == 0) || (y % 14 == 0)
-              val ndotl = normX * lx + normY * ly + normZ * lz
               val bevelDelta = ndotl - lz
               val faceBase =
-                if (isGridLine) lerp(basePlateau, secondaryOpaque, 0.26f) else basePlateau
-              when {
-                hVal < 0.18f -> lerp(secondaryOpaque, Color.White, 0.55f)
-                bevelDelta > 0.05f -> lerp(faceBase, Color.White, (bevelDelta * 0.6f).coerceIn(0f, 0.55f))
-                bevelDelta < -0.05f -> lerp(faceBase, Color(0xFF07112E), (-bevelDelta * 0.8f).coerceIn(0f, 0.75f))
-                else -> faceBase
-              }
+                if (isGridLine) lerp(basePlateau, secondaryOpaque, 0.30f) else basePlateau
+              val baseCobalt =
+                when {
+                  hVal < 0.18f -> lerp(secondaryOpaque, Color.White, 0.65f)
+                  hVal in 0.56f..0.68f -> lerp(faceBase, secondaryOpaque, 0.48f)
+                  bevelDelta > 0.04f -> lerp(faceBase, Color.White, (bevelDelta * 0.72f + spec16 * 0.28f).coerceIn(0f, 0.68f))
+                  bevelDelta < -0.04f -> lerp(faceBase, Color(0xFF060E26), (-bevelDelta * 0.90f).coerceIn(0f, 0.82f))
+                  else -> faceBase
+                }
+              lerp(baseCobalt, Color.White, (spec16 * 0.25f).coerceIn(0f, 0.30f))
             }
           }
 
