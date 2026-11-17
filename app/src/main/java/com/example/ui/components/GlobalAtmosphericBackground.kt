@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.WeatherCondition
 import com.example.ui.theme.AtmosphereLighting
 import com.example.ui.theme.SkyPopTheme
@@ -126,6 +128,45 @@ internal object AtmosphericBackdropMath {
         val rem = (1f - dt / decay).coerceIn(0f, 1f)
         rem * rem
       }
+    }
+  }
+
+  /**
+   * Subtle full-layer atmospheric color tint filter tuned per weather condition and day/night phase
+   * (e.g. cold glacial blue for snow, warm sunlit amber for clear sunny days, slate/indigo for storms).
+   */
+  fun conditionTintFilter(
+    condition: WeatherCondition,
+    isDay: Boolean,
+    timeOfDay: TimeOfDayPhase,
+  ): Color {
+    val isNightOrDusk = !isDay || timeOfDay == TimeOfDayPhase.NIGHT || timeOfDay == TimeOfDayPhase.DUSK
+    return when (condition) {
+      WeatherCondition.CLEAR ->
+        when {
+          isNightOrDusk -> Color(0xFF3E56A8).copy(alpha = 0.09f)
+          timeOfDay == TimeOfDayPhase.DAWN || timeOfDay == TimeOfDayPhase.GOLDEN_HOUR ->
+            Color(0xFFFFA73B).copy(alpha = 0.14f)
+          else -> Color(0xFFFFB74D).copy(alpha = 0.12f)
+        }
+      WeatherCondition.PARTLY_CLOUDY ->
+        if (isNightOrDusk) Color(0xFF475B8E).copy(alpha = 0.08f)
+        else Color(0xFFFFC978).copy(alpha = 0.07f)
+      WeatherCondition.OVERCAST ->
+        Color(0xFF7D8FA8).copy(alpha = if (isNightOrDusk) 0.07f else 0.09f)
+      WeatherCondition.FOG ->
+        Color(0xFF9FB8C4).copy(alpha = if (isNightOrDusk) 0.08f else 0.11f)
+      WeatherCondition.DRIZZLE ->
+        Color(0xFF5E93C2).copy(alpha = if (isNightOrDusk) 0.08f else 0.10f)
+      WeatherCondition.RAIN ->
+        Color(0xFF3C82D6).copy(alpha = if (isNightOrDusk) 0.10f else 0.12f)
+      WeatherCondition.HEAVY_RAIN ->
+        Color(0xFF2B62B5).copy(alpha = if (isNightOrDusk) 0.11f else 0.14f)
+      WeatherCondition.SNOW ->
+        if (isNightOrDusk) Color(0xFF5CA8FF).copy(alpha = 0.11f)
+        else Color(0xFF7EC8FF).copy(alpha = 0.13f)
+      WeatherCondition.THUNDERSTORM ->
+        Color(0xFF5A49B8).copy(alpha = if (isNightOrDusk) 0.12f else 0.14f)
     }
   }
 }
@@ -306,6 +347,17 @@ fun GlobalAtmosphericBackground(
       animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
       label = "global_virga_presence",
     )
+  val animConditionTint by
+    animateColorAsState(
+      targetValue =
+        AtmosphericBackdropMath.conditionTintFilter(
+          condition = condition,
+          isDay = isDay,
+          timeOfDay = atmosphere.timeOfDay,
+        ),
+      animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+      label = "global_condition_tint",
+    )
 
   // Continuous time + wind-integrated drift phase, read strictly inside Canvas DrawScope to avoid recomposition
   var animTimeSeconds by remember { mutableFloatStateOf(0f) }
@@ -465,6 +517,14 @@ fun GlobalAtmosphericBackground(
         time = time,
         baseAlpha = animMistOpacity,
         mistColor = lerp(atmosphere.cloudHighlightColor, atmosphere.horizonGlowColor, 0.35f),
+      )
+    }
+
+    // 9. Subtle condition-based full-background color tint filter (warm amber for sunny, cold blue for snow, etc.)
+    if (animConditionTint.alpha > 0.004f) {
+      drawConditionColorTintFilter(
+        tintColor = animConditionTint,
+        stormFlash = stormFlash,
       )
     }
   }
@@ -731,4 +791,19 @@ private fun DrawScope.drawDriftingMistRibbons(
       size = Size(bandW, bandH),
     )
   }
+}
+
+private fun DrawScope.drawConditionColorTintFilter(
+  tintColor: Color,
+  stormFlash: Float,
+) {
+  val baseAlpha = (tintColor.alpha + stormFlash * 0.03f).coerceIn(0f, 0.22f)
+  drawRect(
+    brush =
+      Brush.verticalGradient(
+        0.0f to tintColor.copy(alpha = baseAlpha),
+        0.50f to tintColor.copy(alpha = baseAlpha * 0.85f),
+        1.0f to tintColor.copy(alpha = (baseAlpha * 1.15f).coerceAtMost(0.24f)),
+      )
+  )
 }

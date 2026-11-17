@@ -8,7 +8,12 @@ import android.view.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.OpenMeteoForecastResponse
+import com.example.data.model.SavedCity
+import com.example.data.model.TimeOfDayPhase
 import com.example.data.model.WeatherCondition
+import com.example.data.network.OpenMeteoNetwork
+import com.squareup.moshi.Types
 import com.example.ui.components.AccelerometerTiltMath
 import com.example.ui.components.AtmosphericBackdropMath
 import com.example.ui.components.BevelProfile
@@ -283,5 +288,86 @@ class ExampleRobolectricTest {
     val anchorA = AtmosphericBackdropMath.lightningStrikeAnchor(1.65f)
     val anchorB = AtmosphericBackdropMath.lightningStrikeAnchor(6.85f)
     assertTrue("Expected lightning clusters to shift across sky horizon", anchorA != anchorB)
+  }
+
+  @Test
+  fun `global atmospheric tint filter maps warm amber for clear sun and cold blue for snow`() {
+    val sunnyAmber =
+      AtmosphericBackdropMath.conditionTintFilter(
+        condition = WeatherCondition.CLEAR,
+        isDay = true,
+        timeOfDay = TimeOfDayPhase.DAYLIGHT,
+      )
+    val snowBlue =
+      AtmosphericBackdropMath.conditionTintFilter(
+        condition = WeatherCondition.SNOW,
+        isDay = true,
+        timeOfDay = TimeOfDayPhase.DAYLIGHT,
+      )
+    val stormViolet =
+      AtmosphericBackdropMath.conditionTintFilter(
+        condition = WeatherCondition.THUNDERSTORM,
+        isDay = false,
+        timeOfDay = TimeOfDayPhase.NIGHT,
+      )
+
+    // Warm amber has dominant red > blue; cold snow blue has dominant blue > red
+    assertTrue("Expected sunny tint red > blue, got $sunnyAmber", sunnyAmber.red > sunnyAmber.blue)
+    assertTrue("Expected snow tint blue > red, got $snowBlue", snowBlue.blue > snowBlue.red)
+    assertTrue("Expected storm night tint blue > red", stormViolet.blue > stormViolet.red)
+
+    // Filter stays subtle across all conditions so foreground legibility and skins are preserved
+    assertTrue(sunnyAmber.alpha in 0.05f..0.16f)
+    assertTrue(snowBlue.alpha in 0.05f..0.16f)
+    assertTrue(stormViolet.alpha in 0.05f..0.16f)
+  }
+
+  @Test
+  fun `moshi parses forecast dto and round trips saved city without ksp codegen`() {
+    val forecastJson =
+      """
+      {
+        "latitude": 35.0116,
+        "longitude": 135.7681,
+        "utc_offset_seconds": 32400,
+        "current": {
+          "time": "2026-11-16T09:00",
+          "temperature_2m": 12.4,
+          "relative_humidity_2m": 62,
+          "apparent_temperature": 11.1,
+          "cloud_cover": 25,
+          "is_day": 1,
+          "weather_code": 2,
+          "surface_pressure": 1018.2,
+          "wind_speed_10m": 9.5,
+          "wind_direction_10m": 140,
+          "wind_gusts_10m": 16.0
+        }
+      }
+      """.trimIndent()
+    val forecast =
+      OpenMeteoNetwork.moshi.adapter(OpenMeteoForecastResponse::class.java).fromJson(forecastJson)
+    assertNotNull(forecast)
+    assertEquals(32400, forecast!!.utcOffsetSeconds)
+    assertEquals(12.4, forecast.current!!.temperature2m, 0.001)
+    assertEquals(140, forecast.current!!.windDirection10m)
+
+    val listType = Types.newParameterizedType(List::class.java, SavedCity::class.java)
+    val cityAdapter = OpenMeteoNetwork.moshi.adapter<List<SavedCity>>(listType)
+    val cities =
+      listOf(
+        SavedCity(
+          id = "kyoto",
+          name = "Kyoto",
+          region = "Kyoto",
+          country = "Japan",
+          latitude = 35.0116,
+          longitude = 135.7681,
+          timezone = "Asia/Tokyo",
+        )
+      )
+    val encoded = cityAdapter.toJson(cities)
+    val decoded = cityAdapter.fromJson(encoded)
+    assertEquals(cities, decoded)
   }
 }

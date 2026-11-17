@@ -3,9 +3,7 @@ package com.example.data.model
 import com.example.data.repository.MoonPhaseCalculator
 import com.example.data.repository.MoonPhaseInfo
 import com.example.ui.theme.WeatherSkin
-import com.squareup.moshi.JsonClass
 
-@JsonClass(generateAdapter = true)
 data class SavedCity(
   val id: String,
   val name: String,
